@@ -2,22 +2,10 @@ const sb = SUPABASE_URL && SUPABASE_ANON_KEY ? supabase.createClient(SUPABASE_UR
 const app = document.getElementById("app");
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const base = location.origin + location.pathname;
-const svg = (body) => "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">${body}</svg>`);
-const rect = (c, x = 0, y = 0, w = 100, h = 100) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${c}"/>`;
-const dot = (c, x, y, r) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${c}"/>`;
-const covers = [
-  rect("#e2dacd") + rect("#1F2F5D", 0, 62) + dot("#ee6c4a", 50, 62, 27),
-  rect("#ebebf0") + rect("#f0bd46", 50) + [-60, -30, 0, 30, 60, 90, 120].map((x) => `<path d="M${x} 100L${x + 100} 0h13L${x + 13} 100z" fill="#1F2F5D"/>`).join(""),
-  rect("#c6e3d1") + [115, 85, 55, 25].map((r) => `<circle cx="100" cy="100" r="${r}" fill="none" stroke="#154a42" stroke-width="14"/>`).join(""),
-  rect("#231c2e") + rect("#a8263c", 0, 0, 38) + dot("#f5e9d3", 68, 34, 20),
-  rect("#1b1a1e") + Array.from({ length: 64 }, (_, i) => (i + (i >> 3)) % 2 ? "" : rect("#e86f9e", (i % 8) * 12.5, (i >> 3) * 12.5, 12.5, 12.5)).join(""),
-].map(svg);
-const sample = [["Paper Lanterns", "Sample Artist One", "Album", "Dream pop", 8.4, "01-01"], ["Night Bus Home", "The Placeholders", "EP", "Indie rock", 7.6, "12-28"], ["Green Room", "Demo Choir", "Single", "Folk", 7.9, "12-24"], ["Small Hours", "Example & the Tests", "Album", "R&B", 8.8, "12-20"], ["Checkerboard", "Mock Orchid", "Single", "Electronic", 6.9, "12-12"]]
-  .map(([title, artist, category, genre, rating, d], i) => ({ slug: "sample-" + i, title, artist, category, genre, rating, status: "published", is_featured: [0, 1, 3].includes(i), artwork_url: covers[i], published_at: (i ? "2026-" : "2027-") + d, review_content: "Sample text only, not a real review." }));
 const plural = { Album: "Albums", EP: "EPs", Single: "Singles", Feature: "Features" };
 
 async function published() {
-  if (!sb) return sample;
+  if (!sb) return [];
   const { data, error } = await sb.from("reviews").select("*").eq("status", "published").order("published_at", { ascending: false });
   if (error) throw error;
   return data;
@@ -27,7 +15,7 @@ const meta = (r) => `<small class="meta"><b>${plural[r.category]}</b><span>${esc
 const score = (r) => r.rating == null ? "" : `<span class="score">${Number(r.rating).toFixed(1)}<i>/10</i></span>`;
 const card = (r) => `<a class="card" href="#review/${esc(r.slug)}">${art(r)}<div class="top"><h3>${esc(r.title)}</h3>${score(r)}</div><div class="muted">${esc(r.artist)}</div>${meta(r)}</a>`;
 const section = (title, body, soft = "", link = "") => `<section class="${soft}"><div class="head"><h2>${title}</h2>${link}</div>${body}</section>`;
-const grid = (list) => list.length ? `<div class="grid">${list.map(card).join("")}</div>` : `<p class="muted">Wala pang review dito.</p>`;
+const grid = (list) => list.length ? `<div class="grid">${list.map(card).join("")}</div>` : `<p class="muted">No reviews here yet.</p>`;
 const input = (name, label, type = "text", extra = "required") => `<input name="${name}" type="${type}" placeholder="${label}" aria-label="${label}" ${extra}>`;
 const options = (list, sel) => list.map((o) => `<option ${o === sel ? "selected" : ""}>${o}</option>`).join("");
 const say = (msg) => { const el = document.getElementById("msg"); if (el) el.textContent = msg; };
@@ -52,9 +40,11 @@ const pages = {
     const picks = list.filter((r) => r.is_featured), lead = picks[0] || list[0];
     const more = `<a href="#reviews">All reviews</a>`;
     const row = (r) => `<a class="line" href="#review/${esc(r.slug)}">${art(r)}<div><h3>${esc(r.title)}</h3><div class="muted">${esc(r.artist)}</div>${meta(r)}</div>${score(r)}</a>`;
+    if (!list.length) return (app.innerHTML = `<section class="hero solo"><div><h1>Music, heard<br>and reviewed.</h1><p class="muted">Albums, EPs and singles, listened to closely and written about honestly by one independent voice. The first review is on its way.</p><a class="btn" href="#request">Request a review</a></div></section>`);
+    const latest = list.filter((r) => r !== lead && r.category !== "Feature").slice(0, 4);
     app.innerHTML = `<section class="hero"><div><h1>Music, heard<br>and reviewed.</h1><p class="muted">Albums, EPs and singles, listened to closely and written about honestly by one independent voice.</p><a class="btn" href="#reviews">Read the reviews</a> <a class="btn ghost" href="#request">Request a review</a></div><div class="stack">${list.slice(1, 4).map(art).join("")}</div></section>
     ${lead ? `<section class="feature">${art(lead)}<div><p>Featured review</p><h2>${esc(lead.title)}</h2><h3>${esc(lead.artist)}</h3><p>${esc(lead.seo_description || lead.review_content.slice(0, 140))}</p>${score(lead)}${meta(lead)}<p><a class="btn light" href="#review/${esc(lead.slug)}">Read the review</a></p></div></section>` : ""}
-    ${section("Latest reviews", grid(list.filter((r) => r !== lead && r.category !== "Feature").slice(0, 4)), "", more)}
+    ${latest.length ? section("Latest reviews", grid(latest), "", more) : ""}
     ${picks.length ? section("Editor's picks", grid(picks.slice(0, 3)), "soft") : ""}
     ${section("Recently published", list.slice(0, 5).map(row).join(""), "", more)}
     ${list.some((r) => !r.is_featured) ? section("Music discoveries", grid(list.filter((r) => !r.is_featured).slice(0, 4)), "soft") : ""}
@@ -138,6 +128,15 @@ const pages = {
     };
     app.querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => show(b.dataset.tab)));
     show(tab);
+    app.querySelectorAll("form.two [aria-label]").forEach((el) => {
+      const label = document.createElement("label");
+      label.textContent = el.getAttribute("aria-label");
+      if (el.classList.contains("wide")) label.className = "wide";
+      el.before(label); label.append(el);
+    });
+    const file = app.querySelector('[name="file"]'), preview = new Image();
+    preview.className = "preview"; preview.alt = "Selected artwork"; preview.hidden = true; file.after(preview);
+    file.onchange = () => { preview.hidden = !file.files[0]; if (file.files[0]) preview.src = URL.createObjectURL(file.files[0]); };
     let editing = null;
     document.getElementById("out").onclick = async () => { await sb.auth.signOut(); location.hash = "home"; };
     app.querySelectorAll("[data-edit]").forEach((b) => b.onclick = () => {
@@ -149,11 +148,12 @@ const pages = {
     app.querySelectorAll("[data-del]").forEach((b) => b.onclick = async () => {
       if (b.textContent === "Delete") return (b.textContent = "Confirm delete");
       const { error } = await sb.from(b.dataset.table).delete().eq("id", b.dataset.del);
-      error ? say(error.message) : render();
+      if (error) return toast(error.message);
+      await render(); toast("Deleted");
     });
     app.querySelectorAll("[data-status]").forEach((s) => s.onchange = async () => {
       const { error } = await sb.from("music_requests").update({ status: s.value }).eq("id", s.dataset.status);
-      if (error) alert(error.message);
+      toast(error ? error.message : "Status updated");
     });
     onSubmit("f", async ({ file, ...v }) => {
       v.is_featured = !!v.is_featured; v.rating = v.rating || null; v.listening_link = v.listening_link || null;
@@ -166,10 +166,15 @@ const pages = {
       if (v.status === "published" && editing?.status !== "published") v.published_at = new Date().toISOString();
       if (!editing) v.slug = `${v.artist}-${v.title}`.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-") + "-" + Date.now().toString(36);
       ok(await (editing ? sb.from("reviews").update(v).eq("id", editing.id) : sb.from("reviews").insert(v)));
-      render();
+      await render(); toast("Review saved");
     });
   },
 };
+function toast(text) {
+  const t = document.createElement("div");
+  t.className = "toast"; t.setAttribute("role", "status"); t.textContent = text;
+  document.body.append(t); setTimeout(() => t.remove(), 3000);
+}
 function auth(title, fields, label, fn, after = "") {
   app.innerHTML = `<div class="narrow"><h1>${title}</h1><form id="f">${fields}<button>${label}</button></form><p id="msg" role="status"></p>${after}</div>`;
   onSubmit("f", fn);
