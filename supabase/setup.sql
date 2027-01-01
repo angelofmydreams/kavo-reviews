@@ -1,5 +1,4 @@
 create schema if not exists private;
-create table private.owner (email text primary key, setup_code text not null);
 
 create table public.profiles (
   id uuid primary key references auth.users on delete cascade,
@@ -8,21 +7,8 @@ create table public.profiles (
   created_at timestamptz not null default now());
 create unique index one_admin on public.profiles(role);
 
--- Blocks every sign-up except the owner's first one
-create function private.claim_admin() returns trigger language plpgsql security definer set search_path='' as $$
-begin
-  if exists(select 1 from public.profiles) or not exists(select 1 from private.owner
-     where lower(email)=lower(new.email) and setup_code=new.raw_user_meta_data->>'setup_code')
-  then raise exception 'Registration is closed'; end if;
-  insert into public.profiles(id,full_name,email) values(new.id,coalesce(new.raw_user_meta_data->>'full_name','Editor'),new.email);
-  return new;
-end $$;
-create trigger claim_admin after insert on auth.users for each row execute function private.claim_admin();
-
 create function public.is_admin() returns boolean language sql stable security definer set search_path='' as
 $$ select exists(select 1 from public.profiles where id=auth.uid()) $$;
-create function public.admin_exists() returns boolean language sql stable security definer set search_path='' as
-$$ select exists(select 1 from public.profiles) $$;
 
 create table public.reviews (
   id uuid primary key default gen_random_uuid(),
@@ -73,3 +59,6 @@ insert into storage.buckets(id,name,public,file_size_limit,allowed_mime_types)
 values('artwork','artwork',true,4194304,array['image/jpeg','image/png','image/webp']);
 create policy admin_artwork on storage.objects for all
 using (bucket_id='artwork' and public.is_admin()) with check (bucket_id='artwork' and public.is_admin());
+
+-- Admin: first add the user in Authentication > Users, then run (with your email):
+-- insert into public.profiles(id,full_name,email) select id,'Editor',email from auth.users where email='you@example.com';

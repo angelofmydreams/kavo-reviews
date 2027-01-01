@@ -94,16 +94,10 @@ const pages = {
       form.reset(); say("Natanggap na ang request mo. Salamat!");
     });
   },
-  signup() { auth("Admin Sign Up", input("full_name", "Full name") + input("email", "Email", "email") + input("password", "Password", "password", "required minlength=10") + input("confirm", "Confirm password", "password") + input("setup_code", "Setup code", "password"), "Create account", async (v) => {
-    if (v.password !== v.confirm) throw Error("Hindi magkapareho ang password.");
-    ok(await sb.auth.signUp({ email: v.email, password: v.password, options: { emailRedirectTo: base, data: { full_name: v.full_name, setup_code: v.setup_code } } }));
-    say("I-check ang email mo para ma-confirm, tapos mag-log in.");
-  }); },
-  async login() {
-    const exists = sb && ok(await sb.rpc("admin_exists"));
+  login() {
     auth("Admin Login", input("email", "Email", "email") + input("password", "Password", "password"), "Log in", async (v) => {
       ok(await sb.auth.signInWithPassword(v)); location.hash = "admin";
-    }, `${exists ? "" : '<p><a href="#signup">Admin Sign Up</a></p>'}<p><a href="#forgot">Forgot password?</a></p>`);
+    }, '<p><a href="#forgot">Forgot password?</a></p>');
   },
   forgot() { auth("Forgot password", input("email", "Email", "email"), "Send reset link", async (v) => {
     ok(await sb.auth.resetPasswordForEmail(v.email, { redirectTo: base + "#reset" })); say("Check your email.");
@@ -183,7 +177,7 @@ function auth(title, fields, label, fn, after = "") {
 async function render() {
   const [page, arg] = (location.hash.slice(1) || "home").split("/");
   document.title = "KAVO Reviews";
-  app.className = page === "home" ? "home" : page === "admin" ? "admin" : ["login", "signup", "forgot", "reset"].includes(page) ? "auth" : "";
+  app.className = page === "home" ? "home" : page === "admin" ? "admin" : ["login", "forgot", "reset"].includes(page) ? "auth" : "";
   try { await (Object.hasOwn(pages, page) ? pages[page] : pages.home)(arg); }
   catch (err) { app.textContent = "May problema sa pag-load: " + err.message; }
 }
