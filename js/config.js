@@ -1,3 +1,2 @@
-// Ilagay ang sarili mong Supabase values (anon/publishable key LANG, huwag service role)
-const SUPABASE_URL = "";
-const SUPABASE_ANON_KEY = "";
+const SUPABASE_URL = "https://dpraejldnhzlrgqghiwn.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_k_obuM1uxro3nTz6yU33OA_o9TbTQH6";
