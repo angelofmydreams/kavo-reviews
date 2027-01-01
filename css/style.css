@@ -134,3 +134,7 @@ header nav,.btn,button,.work label,footer{font-size:.9rem}
 .suggest button{display:block;width:100%;text-align:left;background:#fff;color:var(--navy);border:0;border-bottom:1px solid var(--line);border-radius:0}.suggest button:hover:not(:disabled){background:var(--soft);color:var(--navy)}
 .chips{display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.5rem}.chip{display:inline-flex;align-items:center;gap:.25rem;background:var(--navy);color:#fff;border-radius:2rem;padding:.2rem .3rem .2rem .8rem;font-size:.85rem}
 .chip button{background:none;border:0;padding:0 .45rem;color:#fff;font-size:1.1rem;line-height:1.2}
+
+.hits{max-width:36rem;margin:-1.5rem auto 2rem;border:1px solid var(--navy)}
+.hits a{display:flex;align-items:center;gap:1rem;padding:.6rem .8rem;text-decoration:none;border-bottom:1px solid var(--line)}.hits a:hover{background:var(--soft)}
+.hits .portrait{width:3rem;height:3rem;margin:0;font-size:1.1rem}.hits a>span:last-child{display:grid}

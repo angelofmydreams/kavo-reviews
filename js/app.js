@@ -67,10 +67,10 @@ const ok = ({ data, error }) => { if (error) throw error; return data; };
 let tab = "reviews";
 const pages = {
   async home() {
-    const list = await published(), home = (await collections("feature")).filter((c) => c.on_home);
+    const list = await published(), home = [...await collections("feature"), ...await collections("pick")].filter((c) => c.on_home && pickFrom(c, list).length);
     const about = "KAVO Reviews is an independent digital music magazine dedicated to exploring, reviewing, and celebrating music. It features thoughtful reviews of albums, EPs, and singles, offering honest opinions, musical insights, and discoveries.";
     app.innerHTML = `<p class="lede">${about}</p><p><a class="more" href="#reviews">See Reviews &gt;</a></p>
-    ${home.map((c) => `${section(esc(c.title), grid(pickFrom(c, list).slice(0, 4)))}<p><a class="more" href="#features/${c.id}">See Feature &gt;</a></p>`).join("")}
+    ${home.map((c) => `${section(esc(c.title), grid(pickFrom(c, list).slice(0, 4)))}<p><a class="more" href="#${c.kind === "pick" ? "picks" : "features"}/${c.id}">See ${c.kind === "pick" ? "Best Pick" : "Feature"} &gt;</a></p>`).join("")}
     ${list.length ? section("Latest Reviews", grid(list.slice(0, 4))) : ""}
     <div class="roll" aria-hidden="true">${'<i class="vinyl"></i>'.repeat(3)}</div>
     ${section("How KAVO rates", `<div class="legend">${[1, 2, 3, 4, 5].map((n) => score({ verdict: n })).join("")}</div>`)}
@@ -101,15 +101,18 @@ const pages = {
     draw("");
   },
   async search() {
-    const list = await published();
-    app.innerHTML = `<form id="find" class="search" role="search">${input("q", "Search by title, artist or genre", "search", "")}<button aria-label="Search">${icon('<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>')}</button></form><div id="results"></div>`;
+    const [list, profiles] = await Promise.all([published(), artistList()]);
+    app.innerHTML = `<form id="find" class="search" role="search">${input("q", "Search by artist, title or genre", "search", 'autocomplete="off"')}<button aria-label="Search">${icon('<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>')}</button></form><div id="results" aria-live="polite"></div>`;
     const f = document.getElementById("find");
     const draw = () => {
-      const q = f.q.value.trim().toLowerCase();
+      const q = f.q.value.trim().toLowerCase(), out = document.getElementById("results");
+      if (!q) return (out.innerHTML = "");
+      const people = profiles.map((a) => ({ ...a, count: list.filter((r) => r.artist.toLowerCase() === a.name.toLowerCase()).length })).filter((a) => a.count && a.name.toLowerCase().includes(q));
       const found = list.filter((r) => `${r.title} ${r.artist} ${r.genre}`.toLowerCase().includes(q));
-      document.getElementById("results").innerHTML = !q ? "" : found.length ? grid(found) : `<p class="muted">No results for “${esc(f.q.value)}”.</p>`;
+      out.innerHTML = (people.length ? `<div class="hits">${people.map((a) => `<a href="#artists/${encodeURIComponent(a.name)}">${a.image_url ? `<img class="portrait" src="${esc(a.image_url)}" alt="">` : `<span class="portrait" aria-hidden="true">${esc(a.name[0].toUpperCase())}</span>`}<span><b>${esc(a.name)}</b><small class="muted">Artist · ${a.count} review${a.count === 1 ? "" : "s"}</small></span></a>`).join("")}</div>` : "")
+        + (found.length ? section("Reviews", grid(found)) : people.length ? "" : `<p class="muted">No results for “${esc(f.q.value)}”.</p>`);
     };
-    f.oninput = draw; f.onsubmit = (e) => { e.preventDefault(); draw(); }; f.q.focus();
+    f.q.oninput = draw; f.onsubmit = (e) => { e.preventDefault(); draw(); }; f.q.focus();
   },
   async reviews(cat) {
     const list = await published();
@@ -170,7 +173,7 @@ const pages = {
       ${field("Type", `<select name="kind"><option value="feature">Feature</option><option value="pick">Best Pick</option></select>`)}
       <div class="picker">${field("Reviews in this collection", `<input id="pick-q" autocomplete="off" placeholder="Search a title or artist to add">`)}<div id="pick-list" class="suggest" hidden></div><div id="pick-chips" class="chips"></div></div>
       ${field("Collection Title", `<input name="title" required maxlength="120">`)}${field("Description", `<input name="description">`)}${file("Artwork (max 5 MB)")}
-      <label class="check"><input type="checkbox" name="on_home"> Feature on homepage</label><button>Save collection</button></form>
+      <label class="check"><input type="checkbox" name="on_home"> Show on homepage</label><button>Save collection</button></form>
       ${sets.map((c) => `<div class="row"><span><b>${esc(c.title)}</b><br><small class="muted">${c.kind === "pick" ? "Best Pick" : "Feature"} · ${c.review_ids.length} reviews</small></span>${actions("data-set", c.id, "collections")}</div>`).join("")}</section>
     <section data-panel="artists"><h2>Artists</h2><p><button type="button" id="add-artist">Add artist</button></p><form id="ar" class="box stackform" hidden>
       ${field("Name", `<input name="name" required>`)}${field("Bio", `<textarea name="bio" rows="5"></textarea>`)}${file("Photo (max 5 MB)")}<button>Save artist</button></form>
