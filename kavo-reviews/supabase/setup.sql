@@ -1,0 +1,75 @@
+create schema if not exists private;
+create table private.owner (email text primary key, setup_code text not null);
+
+create table public.profiles (
+  id uuid primary key references auth.users on delete cascade,
+  full_name text not null, email text not null,
+  role text not null default 'admin' check (role='admin'),
+  created_at timestamptz not null default now());
+create unique index one_admin on public.profiles(role);
+
+-- Blocks every sign-up except the owner's first one
+create function private.claim_admin() returns trigger language plpgsql security definer set search_path='' as $$
+begin
+  if exists(select 1 from public.profiles) or not exists(select 1 from private.owner
+     where lower(email)=lower(new.email) and setup_code=new.raw_user_meta_data->>'setup_code')
+  then raise exception 'Registration is closed'; end if;
+  insert into public.profiles(id,full_name,email) values(new.id,coalesce(new.raw_user_meta_data->>'full_name','Editor'),new.email);
+  return new;
+end $$;
+create trigger claim_admin after insert on auth.users for each row execute function private.claim_admin();
+
+create function public.is_admin() returns boolean language sql stable security definer set search_path='' as
+$$ select exists(select 1 from public.profiles where id=auth.uid()) $$;
+create function public.admin_exists() returns boolean language sql stable security definer set search_path='' as
+$$ select exists(select 1 from public.profiles) $$;
+
+create table public.reviews (
+  id uuid primary key default gen_random_uuid(),
+  title text not null, slug text not null unique, artist text not null,
+  category text not null check (category in ('Album','EP','Single','Feature')),
+  genre text not null default '', rating numeric(3,1) check (rating between 0 and 10),
+  artwork_url text, review_content text not null default '', release_date date,
+  listening_link text check (listening_link ~ '^https://'),
+  status text not null default 'draft' check (status in ('draft','published')),
+  is_featured boolean not null default false, seo_title text, seo_description text,
+  created_at timestamptz not null default now(), updated_at timestamptz not null default now(), published_at timestamptz);
+create index reviews_list on public.reviews(status, published_at desc);
+create index reviews_filter on public.reviews(category, genre);
+
+create table public.music_requests (
+  id uuid primary key default gen_random_uuid(),
+  song_title text not null check (length(song_title) between 1 and 200),
+  artist text not null check (length(artist) between 1 and 200),
+  listening_link text not null check (length(listening_link)<500 and listening_link ~ '^https://(open\.spotify\.com|(www\.|music\.)?youtube\.com|youtu\.be)/'),
+  message text check (length(message)<=1000),
+  status text not null default 'Pending' check (status in ('Pending','On Queue','Listening','Reviewed','Declined')),
+  created_at timestamptz not null default now());
+
+create function private.limit_requests() returns trigger language plpgsql security definer set search_path='' as $$
+begin
+  if (select count(*) from public.music_requests where created_at > now()-interval '10 minutes') >= 20
+  then raise exception 'Too many requests'; end if;
+  new.created_at := now(); return new;
+end $$;
+create trigger limit_requests before insert on public.music_requests for each row execute function private.limit_requests();
+
+alter table public.profiles enable row level security;
+alter table public.reviews enable row level security;
+alter table public.music_requests enable row level security;
+grant select on public.reviews to anon, authenticated;
+grant insert on public.music_requests to anon, authenticated;
+grant insert, update, delete on public.reviews to authenticated;
+grant select, update, delete on public.music_requests to authenticated;
+grant select on public.profiles to authenticated;
+
+create policy own_profile on public.profiles for select using (id=auth.uid());
+create policy read_published on public.reviews for select using (status='published' or public.is_admin());
+create policy admin_reviews on public.reviews for all using (public.is_admin()) with check (public.is_admin());
+create policy send_request on public.music_requests for insert with check (status='Pending');
+create policy admin_requests on public.music_requests for all using (public.is_admin()) with check (public.is_admin());
+
+insert into storage.buckets(id,name,public,file_size_limit,allowed_mime_types)
+values('artwork','artwork',true,4194304,array['image/jpeg','image/png','image/webp']);
+create policy admin_artwork on storage.objects for all
+using (bucket_id='artwork' and public.is_admin()) with check (bucket_id='artwork' and public.is_admin());
