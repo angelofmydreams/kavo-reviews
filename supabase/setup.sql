@@ -62,3 +62,20 @@ using (bucket_id='artwork' and public.is_admin()) with check (bucket_id='artwork
 
 -- Admin: first add the user in Authentication > Users, then run (with your email):
 -- insert into public.profiles(id,full_name,email) select id,'Editor',email from auth.users where email='you@example.com';
+
+-- Wireframe update: songs, picks and features, simpler requests
+alter table public.reviews drop constraint reviews_category_check;
+alter table public.reviews add constraint reviews_category_check check (category in ('Album','EP','Single','Song','Feature'));
+alter table public.music_requests alter column listening_link drop not null;
+alter table public.music_requests add column classification text check (classification in ('Album','Single','Song','EP'));
+create table public.collections (
+  id uuid primary key default gen_random_uuid(),
+  kind text not null check (kind in ('pick','feature')),
+  title text not null check (length(title) between 1 and 120),
+  review_ids uuid[] not null default '{}', on_home boolean not null default false,
+  created_at timestamptz not null default now());
+alter table public.collections enable row level security;
+grant select on public.collections to anon, authenticated;
+grant insert, update, delete on public.collections to authenticated;
+create policy read_collections on public.collections for select using (true);
+create policy admin_collections on public.collections for all using (public.is_admin()) with check (public.is_admin());
