@@ -79,3 +79,6 @@ grant select on public.collections to anon, authenticated;
 grant insert, update, delete on public.collections to authenticated;
 create policy read_collections on public.collections for select using (true);
 create policy admin_collections on public.collections for all using (public.is_admin()) with check (public.is_admin());
+
+-- Verdict (discs) is stored separately from the decimal score
+alter table public.reviews add column verdict smallint check (verdict between 1 and 5);

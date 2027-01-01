@@ -15,10 +15,23 @@ const meta = (r) => `<small class="meta"><b>${plural[r.category]}</b><span>${esc
 const icon = (d) => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">${d}</svg>`;
 const verdicts = ["Flop", "Patchy", "Solid", "Stellar", "Flawless"];
 const score = (r) => {
-  if (r.rating == null) return "";
-  const n = Math.min(5, Math.max(1, Math.round(r.rating)));
-  return `<span class="score" role="img" aria-label="${n} out of 5 discs, ${verdicts[n - 1]}">${[1, 2, 3, 4, 5].map((i) => `<i class="disc${i <= n ? " on" : ""}"></i>`).join("")}<b>${verdicts[n - 1]}</b></span>`;
+  if (r.rating == null && !r.verdict) return "";
+  const n = r.verdict || Math.min(5, Math.max(1, Math.round(r.rating)));
+  return `<span class="score">${r.rating == null ? "" : `<strong>${Number(r.rating).toFixed(1)}/5</strong>`}${[1, 2, 3, 4, 5].map((i) => `<i class="disc${i <= n ? " on" : ""}"></i>`).join("")}<b>${verdicts[n - 1]}</b></span>`;
 };
+// Rich text: only bold, italic, links and line breaks survive
+const clean = (node) => [...node.childNodes].map((n) => {
+  if (n.nodeType === 3) return esc(n.textContent);
+  if (n.nodeType !== 1 || ["SCRIPT", "STYLE"].includes(n.tagName)) return "";
+  const inner = clean(n), tag = n.tagName, href = n.getAttribute("href") || "";
+  if (tag === "BR") return "<br>";
+  if (tag === "B" || tag === "STRONG") return `<b>${inner}</b>`;
+  if (tag === "I" || tag === "EM") return `<i>${inner}</i>`;
+  if (tag === "A" && /^https?:\/\//i.test(href)) return `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${inner}</a>`;
+  return tag === "DIV" || tag === "P" ? `<div>${inner || "<br>"}</div>` : inner;
+}).join("");
+const MARK = "<!--rich-->";
+const rich = (s = "") => s.startsWith(MARK) ? clean(new DOMParser().parseFromString(s, "text/html").body) : esc(s).replace(/\n/g, "<br>");
 const card = (r) => `<a class="card" href="#review/${esc(r.slug)}"><span class="cover">${art(r)}<b>See Full Review</b></span><h3>${esc(r.title)}</h3><div class="muted">${esc(r.artist)}</div></a>`;
 const types = [["Album", "Albums"], ["Single", "Singles"], ["Song", "Songs"], ["EP", "EPs"]];
 const collections = async (kind) => sb ? ok(await sb.from("collections").select("*").eq("kind", kind).order("created_at", { ascending: false })) : [];
@@ -55,7 +68,7 @@ const pages = {
     ${home.map((c) => `${section(esc(c.title), grid(pickFrom(c, list).slice(0, 4)))}<p><a class="more" href="#features/${c.id}">See Feature &gt;</a></p>`).join("")}
     ${list.length ? section("Latest Reviews", grid(list.slice(0, 4))) : ""}
     <div class="roll" aria-hidden="true">${'<i class="vinyl"></i>'.repeat(3)}</div>
-    ${section("How KAVO rates", `<div class="legend">${[1, 2, 3, 4, 5].map((n) => score({ rating: n })).join("")}</div>`)}
+    ${section("How KAVO rates", `<div class="legend">${[1, 2, 3, 4, 5].map((n) => score({ verdict: n })).join("")}</div>`)}
     <div class="ask"><h2>Got a record in mind? Let KAVO hear it.</h2><a class="btn" href="#request">Send a request</a></div>`;
   },
   features(id) { return shelves("feature", "FEATURES", id); },
@@ -74,8 +87,8 @@ const pages = {
     const r = (await published()).find((x) => x.slug === slug);
     if (!r) return (app.innerHTML = "<h1>Review not found</h1>");
     document.title = `${r.title} by ${r.artist} | KAVO Reviews`;
-    app.innerHTML = `<article class="story">${art(r)}<div><h1>${esc(r.title)}</h1><h2>${esc(r.artist)}</h2><p class="muted">${score(r)} ${meta(r)}</p>
-      <div class="body">${esc(r.review_content)}</div>${r.listening_link ? `<p><a href="${esc(r.listening_link)}" target="_blank" rel="noopener">Listen to this release</a></p>` : ""}</div></article>`;
+    app.innerHTML = `<article class="review"><header><h1>${esc(r.title)}</h1><p class="who">${esc(r.artist)}</p><p class="details">${[plural[r.category], esc(r.genre), new Date(r.published_at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })].filter(Boolean).join(" · ")}</p>${score(r)}</header>
+      ${art(r)}<div class="text">${rich(r.review_content)}</div>${r.listening_link ? `<p><a href="${esc(r.listening_link)}" target="_blank" rel="noopener">Listen to this release</a></p>` : ""}</article>`;
   },
   about() {
     app.innerHTML = `<div class="narrow"><h1>About KAVO</h1><p class="stand">Music, heard and reviewed.</p><div class="body"><p>KAVO Reviews is an independent digital music magazine dedicated to exploring, reviewing, and celebrating music. It features thoughtful reviews of albums, EPs, and singles, offering honest opinions, musical insights, and discoveries.</p><p>One owner and editor writes and publishes every review.</p></div></div>`;
@@ -87,7 +100,7 @@ const pages = {
       form.reset(); say("Request received. Thank you!");
     });
   },
-  async login() {
+  async "kavo-desk"() {
     auth("Admin Login", input("email", "Email", "email") + input("password", "Password", "password"), "Log in", async (v) => {
       ok(await sb.auth.signInWithPassword(v)); location.hash = "admin";
     }, '<p><a href="#forgot">Forgot password?</a></p>');
@@ -99,7 +112,7 @@ const pages = {
     ok(await sb.auth.updateUser(v)); location.hash = "admin";
   }); },
   async admin() {
-    if (!sb || !ok(await sb.rpc("is_admin"))) return (location.hash = "login");
+    if (!sb || !ok(await sb.rpc("is_admin"))) return (location.hash = "kavo-desk");
     const reviews = ok(await sb.from("reviews").select("*").order("created_at", { ascending: false }));
     const requests = ok(await sb.from("music_requests").select("*").order("created_at", { ascending: false }));
     const drafts = reviews.filter((r) => r.status === "draft").length;
@@ -119,9 +132,9 @@ const pages = {
         <div class="box"><h3>Recently published</h3>${reviews.filter((r) => r.status === "published").slice(0, 6).map((r) => line(esc(r.title), day(r.published_at))).join("") || empty("Nothing published yet.")}</div></div></section>
       <section data-panel="reviews"><h2>Reviews</h2><div class="box">${reviews.map((r) => `<div class="row"><span><b>${esc(r.title)}</b><br><small class="muted">${esc(r.artist)}, ${esc(r.category)}</small></span>${badge(r.status)}<button class="ghost" data-edit="${r.id}">Edit</button><button class="ghost" data-del="${r.id}" data-table="reviews">Delete</button></div>`).join("") || empty("No reviews yet. Write your first one.")}</div></section>
       <section data-panel="editor"><h2 id="heading">New review</h2><form id="f" class="box two">${input("title", "Title")}${input("artist", "Artist")}<select name="category" aria-label="Category">${options(["Album", "Single", "Song", "EP"])}</select>
-        ${input("genre", "Genre", "text", "")}<select name="rating" aria-label="Rating"><option value="">No rating</option>${verdicts.map((v, i) => `<option value="${i + 1}">${"●".repeat(i + 1)}${"○".repeat(4 - i)} ${v}</option>`).join("")}</select>${input("listening_link", "Spotify or YouTube link", "url", "")}
+        ${input("genre", "Genre", "text", "")}${input("rating", "Score (0 to 5, e.g. 4.3)", "number", "min=0 max=5 step=0.1")}<select name="verdict" aria-label="Verdict"><option value="">Auto from score</option>${verdicts.map((v, i) => `<option value="${i + 1}">${"●".repeat(i + 1)}${"○".repeat(4 - i)} ${v}</option>`).join("")}</select>${input("listening_link", "Spotify or YouTube link", "url", "")}
         <label class="wide">Artwork (max 4 MB) <input name="file" type="file" accept="image/jpeg,image/png,image/webp"></label>
-        <textarea class="wide" name="review_content" rows="14" placeholder="Write the review" aria-label="Review"></textarea>
+        <div class="wide writer"><div class="tools"><button type="button" data-cmd="bold"><b>B</b></button><button type="button" data-cmd="italic"><i>I</i></button><button type="button" data-cmd="createLink">Link</button><button type="button" data-cmd="unlink">Remove link</button></div><div id="editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Review"></div><textarea name="review_content" hidden></textarea></div>
         <label><input type="checkbox" name="is_featured" style="width:auto"> Feature on homepage</label><select name="status" aria-label="Status">${options(["draft", "published"])}</select><button class="wide">Save review</button></form><p id="msg" role="status"></p></section>
       <section data-panel="collections"><h2>Picks &amp; Features</h2><form id="c" class="box"><select name="kind" aria-label="Type"><option value="feature">Feature</option><option value="pick">Best Pick</option></select>${input("title", "Title, e.g. This Week's Best Album")}
         <div class="checks">${reviews.map((r) => `<label><input type="checkbox" name="review_ids" value="${r.id}"> ${esc(r.title)}, ${esc(r.artist)}${r.status === "draft" ? " (draft)" : ""}</label>`).join("") || empty("Write a review first.")}</div>
@@ -146,6 +159,23 @@ const pages = {
     preview.className = "preview"; preview.alt = "Selected artwork"; preview.hidden = true; file.after(preview);
     file.onchange = () => { preview.hidden = !file.files[0]; if (file.files[0]) preview.src = URL.createObjectURL(file.files[0]); };
     let editing = null, editingSet = null;
+    const editor = document.getElementById("editor");
+    editor.onpaste = (e) => { e.preventDefault(); document.execCommand("insertText", false, e.clipboardData.getData("text/plain")); };
+    app.querySelectorAll("[data-cmd]").forEach((b) => {
+      b.onmousedown = (e) => e.preventDefault();
+      b.onclick = () => {
+        const sel = getSelection(), cmd = b.dataset.cmd;
+        if (!sel.rangeCount || !editor.contains(sel.anchorNode)) return toast("Highlight some text first");
+        if (cmd !== "createLink") return document.execCommand(cmd);
+        if (sel.isCollapsed) return toast("Highlight the words to link");
+        const range = sel.getRangeAt(0).cloneRange();
+        let url = prompt("Paste the link", "https://")?.trim();
+        if (!url || url === "https://") return;
+        if (!/^https?:\/\//i.test(url)) url = "https://" + url;
+        editor.focus(); sel.removeAllRanges(); sel.addRange(range);
+        document.execCommand("createLink", false, url);
+      };
+    });
     app.querySelectorAll("[data-set]").forEach((b) => b.onclick = () => {
       const c = sets.find((x) => x.id === b.dataset.set), f = document.getElementById("c");
       editingSet = c.id; f.kind.value = c.kind; f.title.value = c.title; f.on_home.checked = c.on_home;
@@ -162,6 +192,7 @@ const pages = {
       editing = reviews.find((r) => r.id === b.dataset.edit);
       const f = document.getElementById("f");
       for (const el of f.elements) if (el.name && el.type !== "file") el.type === "checkbox" ? (el.checked = editing.is_featured) : (el.value = editing[el.name] ?? "");
+      editor.innerHTML = rich(editing.review_content);
       document.getElementById("heading").textContent = "Edit review"; show("editor"); scrollTo(0, 0);
     });
     app.querySelectorAll("[data-del]").forEach((b) => b.onclick = async () => {
@@ -175,7 +206,7 @@ const pages = {
       toast(error ? error.message : "Status updated");
     });
     onSubmit("f", async ({ file, ...v }) => {
-      v.is_featured = !!v.is_featured; v.rating = v.rating || null; v.listening_link = v.listening_link || null;
+      v.is_featured = !!v.is_featured; v.rating = v.rating || null; v.verdict = v.verdict || null; v.review_content = MARK + clean(editor); v.listening_link = v.listening_link || null;
       if (file.size) {
         const path = `${crypto.randomUUID()}.${file.type.split("/")[1]}`;
         ok(await sb.storage.from("artwork").upload(path, file));
@@ -216,7 +247,7 @@ async function render() {
   document.activeElement?.blur();
   const [page, arg] = (location.hash.slice(1) || "home").split("/");
   document.title = "KAVO Reviews";
-  app.className = page === "home" ? "home" : page === "admin" ? "admin" : ["login", "forgot", "reset"].includes(page) ? "auth" : "";
+  app.className = page === "home" ? "home" : page === "admin" ? "admin" : ["kavo-desk", "forgot", "reset"].includes(page) ? "auth" : "";
   try { await (Object.hasOwn(pages, page) ? pages[page] : pages.home)(arg); }
   catch (err) { app.textContent = "This page couldn't load: " + err.message; }
 }

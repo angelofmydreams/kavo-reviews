@@ -62,3 +62,13 @@ header nav{overflow:visible}.drop{position:relative}.drop>div{position:absolute;
 footer{text-align:center}footer p{margin-inline:auto}footer nav{display:flex;justify-content:center;gap:1.5rem;margin-bottom:.75rem}footer nav a{margin:0}.logo img{width:3.5rem;height:3.5rem}
 .checks{max-height:16rem;overflow:auto;display:grid;gap:.3rem}#c input[type=checkbox]{width:auto}#c{margin-bottom:1rem}
 @media(max-width:760px){.grid{grid-template-columns:repeat(2,1fr)}header nav{gap:.25rem 1rem}}
+
+/* Review page: one full-width column */
+.review>header{text-align:center;padding:0;margin:0 0 1.5rem;border:0}
+.review h1{font-size:clamp(2rem,5vw,3.2rem);font-weight:800}.who{font-size:1.35rem;font-weight:400;margin:0}.details{font-style:italic;color:var(--muted);margin:.25rem 0 .75rem}
+.review>.art{max-width:32rem;margin:0 auto 2rem}
+.review .text{font-size:1.1rem;line-height:1.85;overflow-wrap:anywhere}
+.text a,#editor a{color:var(--navy);font-weight:600;text-decoration:underline}
+.score strong{margin-right:.4rem}
+.tools{display:flex;gap:.4rem;margin-bottom:.4rem}.tools button{background:#fff;color:var(--navy);min-width:2.75rem}
+#editor{min-height:18rem;border:1px solid var(--line);background:#fff;padding:.8rem;font-weight:400;font-size:1rem;line-height:1.7}#editor:focus{outline:2px solid var(--navy)}
