@@ -140,23 +140,23 @@ const pages = {
     <div class="work">
     <section data-panel="reviews"><h2>Reviews</h2>${search("find-reviews", "Search")}<div id="review-rows">${reviews.map((r) => `<div class="row"><span><b>${esc(r.title)}</b><br><small class="muted">${esc(r.artist)} · ${esc(r.category)} · ${esc(r.genre)} · ${r.status}</small></span>${actions("data-edit", r.id, "reviews")}</div>`).join("") || empty("No reviews yet.")}</div></section>
     <section data-panel="editor"><h2 id="heading">New Review</h2><form id="f" class="box two">
-      ${field("Title", `<input name="title" required>`)}${field("Artist", `<input name="artist" list="dl-artist" autocomplete="off" required>`)}
+      ${field("Title", `<input name="title" required>`)}<div class="picker">${field("Artist", `<input name="artist" autocomplete="off" placeholder="Type an artist name" required>`)}<div id="suggest" hidden></div><div id="chosen"></div></div>
       ${field("Category", `<input name="category" list="dl-category" autocomplete="off" required>`)}${field("Genre", `<input name="genre" list="dl-genre" autocomplete="off">`)}
       ${field("Score", `<input name="rating" type="number" min="0" max="5" step="0.01" placeholder="4.69">`)}${field("Verdict", `<select name="verdict"><option value="">Auto from score</option>${verdicts.map((v, i) => `<option value="${i + 1}">${"●".repeat(i + 1)}${"○".repeat(4 - i)} ${v}</option>`).join("")}</select>`)}
       ${field("Spotify or YouTube Link", `<input name="listening_link" type="url">`)}${file("Artwork (max 5 MB)")}
       <label class="wide check"><input type="checkbox" name="is_featured"> Feature on homepage</label>
       <div class="wide">Review</div>${writer("editor", "Review")}
       <div class="wide buttons"><button class="ghost" name="status" value="draft">Save draft</button><button name="status" value="published">Publish review</button></div>
-      ${dl("dl-artist", artists.map((a) => a.name))}${dl("dl-category", types.map(([c]) => c))}${dl("dl-genre", [...new Set(reviews.map((r) => r.genre).filter(Boolean))])}</form><p id="msg" role="status"></p></section>
+      ${dl("dl-category", types.map(([c]) => c))}${dl("dl-genre", [...new Set(reviews.map((r) => r.genre).filter(Boolean))])}</form><p id="msg" role="status"></p></section>
     <section data-panel="collections"><h2>Collections</h2><form id="c" class="box stackform">
       ${field("Type", `<select name="kind"><option value="feature">Feature</option><option value="pick">Best Pick</option></select>`)}
       ${search("find-picks", "Search review")}<div class="checks">${reviews.map((r) => `<label><input type="checkbox" name="review_ids" value="${r.id}"> ${esc(r.title)}, ${esc(r.artist)}${r.status === "draft" ? " (draft)" : ""}</label>`).join("") || empty("Write a review first.")}</div>
       ${field("Collection Title", `<input name="title" required maxlength="120">`)}${field("Description", `<input name="description">`)}${file("Artwork (max 5 MB)")}
       <label class="check"><input type="checkbox" name="on_home"> Feature on homepage</label><button>Save collection</button></form>
       ${sets.map((c) => `<div class="row"><span><b>${esc(c.title)}</b><br><small class="muted">${c.kind === "pick" ? "Best Pick" : "Feature"} · ${c.review_ids.length} reviews</small></span>${actions("data-set", c.id, "collections")}</div>`).join("")}</section>
-    <section data-panel="artists"><h2>Artists</h2><form id="ar" class="box stackform" hidden>
+    <section data-panel="artists"><h2>Artists</h2><p><button type="button" id="add-artist">Add artist</button></p><form id="ar" class="box stackform" hidden>
       ${field("Name", `<input name="name" required>`)}${field("Bio", `<textarea name="bio" rows="5"></textarea>`)}${file("Photo (max 5 MB)")}<button>Save artist</button></form>
-      ${search("find-artists", "Search artist")}<div id="artist-rows">${artists.map((a) => `<div class="row"><span><b>${esc(a.name)}</b><br><small class="muted">${reviews.filter((r) => r.artist.toLowerCase() === a.name.toLowerCase()).length} reviews</small></span>${actions("data-artist", a.id, "artists")}</div>`).join("") || empty("Artist profiles appear here when you save a review.")}</div></section>
+      ${search("find-artists", "Search artist")}<div id="artist-rows">${artists.map((a) => `<div class="row"><span><b>${esc(a.name)}</b><br><small class="muted">${reviews.filter((r) => r.artist.toLowerCase() === a.name.toLowerCase()).length} reviews</small></span>${actions("data-artist", a.id, "artists")}</div>`).join("") || empty("No artist profiles yet.")}</div></section>
     <section data-panel="about"><h2>About page</h2><form id="a" class="box">${writer("about-editor", "About description")}<div class="buttons"><button>Publish</button></div></form></section>
     <section data-panel="requests"><h2>Music requests</h2>${requests.map((m) => `<div class="row"><span><b>${esc(m.song_title)}</b>, ${esc(m.artist)}<br><small class="muted">${esc(m.classification)} ${esc(m.message)}</small> ${m.listening_link ? `<a href="${esc(m.listening_link)}" target="_blank" rel="noopener">Listen</a>` : ""}</span><select data-status="${m.id}" aria-label="Status">${options(["Pending", "On Queue", "Listening", "Reviewed", "Declined"], m.status)}</select><button class="ghost" data-del="${m.id}" data-table="music_requests">Delete</button></div>`).join("") || empty("No requests yet.")}</section>
     </div>`;
@@ -205,7 +205,7 @@ const pages = {
     });
     const fill = (el, data) => { for (const c of el.elements) if (c.name && c.type !== "file" && c.tagName !== "BUTTON" && c.name !== "review_ids") c.type === "checkbox" ? (c.checked = data[c.name]) : (c.value = data[c.name] ?? ""); };
     const on = (attr, fn) => app.querySelectorAll(`[data-${attr}]`).forEach((b) => (b.onclick = () => { fn(b.dataset[attr]); scrollTo(0, 0); }));
-    on("edit", (id) => { editing = reviews.find((r) => r.id === id); fill($("f"), editing); editor.innerHTML = rich(editing.review_content); $("heading").textContent = "Edit Review"; show("editor"); });
+    on("edit", (id) => { editing = reviews.find((r) => r.id === id); fill($("f"), editing); editor.innerHTML = rich(editing.review_content); chosen(); $("heading").textContent = "Edit Review"; show("editor"); });
     on("set", (id) => { const c = sets.find((x) => x.id === id); editingSet = id; fill($("c"), c); app.querySelectorAll('[name="review_ids"]').forEach((x) => (x.checked = c.review_ids.includes(x.value))); });
     on("artist", (id) => { editingArtist = artists.find((a) => a.id === id); $("ar").hidden = false; fill($("ar"), editingArtist); });
     app.querySelectorAll("[data-del]").forEach((b) => (b.onclick = async () => {
@@ -218,11 +218,35 @@ const pages = {
       const { error } = await sb.from("music_requests").update({ status: s.value }).eq("id", s.dataset.status);
       toast(error ? error.message : "Status updated");
     }));
+    const name = $("f").elements.artist, suggest = $("suggest");
+    const face = (a) => `${a.image_url ? `<img src="${esc(a.image_url)}" alt="">` : `<i>${esc(a.name[0])}</i>`}<span><b>${esc(a.name)}</b><small>${reviews.filter((r) => r.artist.toLowerCase() === a.name.toLowerCase()).length} reviews</small></span>`;
+    const find = (v) => artists.find((a) => a.name.toLowerCase() === v.trim().toLowerCase());
+    const chosen = () => { const a = find(name.value); $("chosen").innerHTML = a ? `<div class="profile">${face(a)}</div>` : ""; };
+    const draw = () => {
+      const q = name.value.trim(), hits = artists.filter((a) => a.name.toLowerCase().includes(q.toLowerCase())).slice(0, 6);
+      suggest.hidden = !q;
+      suggest.innerHTML = hits.map((a) => `<button type="button" data-pick="${a.id}">${face(a)}</button>`).join("") + (q && !find(q) ? `<button type="button" data-new>+ Create artist profile for “${esc(q)}”</button>` : "");
+      chosen();
+    };
+    const openArtist = (value) => { editingArtist = null; $("ar").reset(); $("ar").elements.name.value = value; $("ar").hidden = false; show("artists"); $("ar").elements.name.focus(); };
+    let backToReview = false;
+    name.oninput = draw; name.onfocus = draw;
+    name.parentElement.parentElement.onfocusout = (e) => { if (!e.currentTarget.contains(e.relatedTarget)) suggest.hidden = true; };
+    suggest.onmousedown = (e) => e.preventDefault();
+    suggest.onclick = (e) => {
+      const b = e.target.closest("button"); if (!b) return;
+      suggest.hidden = true;
+      if ("new" in b.dataset) { backToReview = true; return openArtist(name.value.trim()); }
+      name.value = artists.find((a) => a.id === b.dataset.pick).name; chosen();
+    };
+    $("add-artist").onclick = () => { backToReview = false; openArtist(""); };
+    app.querySelectorAll("aside [data-tab], [data-artist]").forEach((b) => b.addEventListener("click", () => (backToReview = false)));
     form("f", async ({ file, ...v }) => {
       const type = types.find(([c]) => c.toLowerCase() === v.category.trim().toLowerCase());
       if (!type) throw Error("Category must be Album, Single, Song or EP.");
-      const known = artists.find((a) => a.name.toLowerCase() === v.artist.trim().toLowerCase());
-      v.category = type[0]; v.artist = known ? known.name : v.artist.trim(); v.genre = v.genre.trim();
+      const known = find(v.artist);
+      if (!known) throw Error("Create a profile for this artist first.");
+      v.category = type[0]; v.artist = known.name; v.genre = v.genre.trim();
       v.status ||= editing?.status || "draft";
       v.is_featured = !!v.is_featured; v.rating = v.rating || null; v.verdict = v.verdict || null; v.listening_link = v.listening_link || null;
       v.review_content = MARK + clean(editor); v.updated_at = new Date().toISOString();
@@ -230,7 +254,6 @@ const pages = {
       if (v.status === "published" && editing?.status !== "published") v.published_at = v.updated_at;
       if (!editing) v.slug = `${v.artist}-${v.title}`.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-") + "-" + Date.now().toString(36);
       ok(await save("reviews", v, editing?.id));
-      if (!known) ok(await sb.from("artists").insert({ name: v.artist }));
       tab = "reviews"; await render(); toast(v.status === "published" ? "Review published" : "Draft saved");
     });
     form("c", async ({ file, ...v }, el) => {
@@ -242,8 +265,16 @@ const pages = {
     form("ar", async ({ file, ...v }) => {
       v.name = v.name.trim();
       if (file.size) v.image_url = await upload(file);
-      ok(await save("artists", v, editingArtist.id));
-      if (v.name !== editingArtist.name) ok(await sb.from("reviews").update({ artist: v.name }).eq("artist", editingArtist.name));
+      if (!v.name) throw Error("Enter the artist name.");
+      if (artists.some((a) => a.id !== editingArtist?.id && a.name.toLowerCase() === v.name.toLowerCase())) throw Error("That artist already has a profile.");
+      if (!editingArtist) {
+        const made = ok(await sb.from("artists").insert(v).select().single());
+        if (backToReview) {
+          artists.push(made); name.value = made.name; chosen(); $("ar").hidden = true; backToReview = false; show("editor");
+          return toast("Artist profile created");
+        }
+      } else ok(await save("artists", v, editingArtist.id));
+      if (editingArtist && v.name !== editingArtist.name) ok(await sb.from("reviews").update({ artist: v.name }).eq("artist", editingArtist.name));
       await render(); toast("Artist saved");
     });
     aboutBox.innerHTML = rich(await aboutText());
