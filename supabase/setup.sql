@@ -82,3 +82,13 @@ create policy admin_collections on public.collections for all using (public.is_a
 
 -- Verdict (discs) is stored separately from the decimal score
 alter table public.reviews add column verdict smallint check (verdict between 1 and 5);
+
+-- Artists menu and editable About page
+alter table public.collections drop constraint collections_kind_check;
+alter table public.collections add constraint collections_kind_check check (kind in ('pick','feature','artist'));
+create table public.site_text (key text primary key, content text not null);
+alter table public.site_text enable row level security;
+grant select on public.site_text to anon, authenticated;
+grant insert, update on public.site_text to authenticated;
+create policy read_text on public.site_text for select using (true);
+create policy admin_text on public.site_text for all using (public.is_admin()) with check (public.is_admin());

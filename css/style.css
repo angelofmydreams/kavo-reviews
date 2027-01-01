@@ -72,3 +72,20 @@ footer{text-align:center}footer p{margin-inline:auto}footer nav{display:flex;jus
 .score strong{margin-right:.4rem}
 .tools{display:flex;gap:.4rem;margin-bottom:.4rem}.tools button{background:#fff;color:var(--navy);min-width:2.75rem}
 #editor{min-height:18rem;border:1px solid var(--line);background:#fff;padding:.8rem;font-weight:400;font-size:1rem;line-height:1.7}#editor:focus{outline:2px solid var(--navy)}
+
+/* Footer */
+footer{max-width:none;background:var(--navy);color:#fff;border:0;text-align:left;display:block;padding:3rem max(1.25rem,calc(50% - 34rem)) 1.5rem}
+.cols3{display:grid;grid-template-columns:2fr 1fr 1fr;gap:2rem}footer .logo img{width:4rem;height:4rem;filter:brightness(0) invert(1)}footer p{margin:.5rem 0 0}
+footer nav{display:flex;flex-direction:column;align-items:flex-start;gap:.35rem;margin:0}footer nav a{text-decoration:none}footer nav a:hover{text-decoration:underline}
+footer small{display:block;border-top:1px solid #ffffff40;margin-top:2rem;padding-top:1rem;opacity:.8}
+#find{margin:0 auto 2rem;max-width:36rem}header nav svg{vertical-align:middle}
+.editor{min-height:16rem;border:1px solid var(--line);background:#fff;padding:.8rem;line-height:1.7;font-weight:400;font-size:1rem}.editor:focus{outline:2px solid var(--navy)}.editor a{color:var(--navy);text-decoration:underline}
+/* Admin panel */
+main.admin{grid-template-columns:15rem 1fr;background:#eef0f5}
+aside{padding:1.5rem 1rem;gap:.2rem}aside button,aside a{padding:.7rem .9rem;border-left:3px solid transparent;border-radius:0}
+aside button:hover:not(:disabled),aside a:hover{background:#ffffff1a}aside button[aria-current=true],aside button[aria-current=true]:hover:not(:disabled){background:#ffffff26;color:#fff;border-left-color:#fff;font-weight:700}
+aside #out{margin-top:auto;border:1px solid #ffffff55;text-align:center}
+.work{padding:2.5rem;width:100%;max-width:64rem;margin-inline:auto}.work h2{font-size:1.75rem;padding-bottom:.75rem;border-bottom:2px solid var(--navy);margin-bottom:1.25rem}
+.box{border:0;border-radius:8px;padding:1.5rem;box-shadow:0 1px 3px #1f2f5d1f}.stats .box{border-left:4px solid var(--navy)}
+main.admin input,main.admin select{min-height:2.75rem;border-radius:6px}main.admin button:not(aside button){border-radius:6px}
+@media(max-width:760px){.cols3{grid-template-columns:1fr}main.admin{grid-template-columns:1fr}aside button,aside a{border:0}aside #out{margin:0}.work{padding:1rem}}

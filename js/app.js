@@ -35,7 +35,10 @@ const rich = (s = "") => s.startsWith(MARK) ? clean(new DOMParser().parseFromStr
 const card = (r) => `<a class="card" href="#review/${esc(r.slug)}"><span class="cover">${art(r)}<b>See Full Review</b></span><h3>${esc(r.title)}</h3><div class="muted">${esc(r.artist)}</div></a>`;
 const types = [["Album", "Albums"], ["Single", "Singles"], ["Song", "Songs"], ["EP", "EPs"]];
 const collections = async (kind) => sb ? ok(await sb.from("collections").select("*").eq("kind", kind).order("created_at", { ascending: false })) : [];
-const pickFrom = (c, list) => c.review_ids.map((id) => list.find((r) => r.id === id)).filter(Boolean);
+const pickFrom = (c, list) => c.kind === "artist" && !c.review_ids.length ? list.filter((r) => r.artist.toLowerCase() === c.title.toLowerCase()) : c.review_ids.map((id) => list.find((r) => r.id === id)).filter(Boolean);
+const ABOUT = "KAVO Reviews is an independent digital music magazine dedicated to exploring, reviewing, and celebrating music. It features thoughtful reviews of albums, EPs, and singles, offering honest opinions, musical insights, and discoveries.";
+const aboutText = async () => (sb && ok(await sb.from("site_text").select("content").eq("key", "about").maybeSingle())?.content) || ABOUT;
+const writer = (id, label) => `<div class="wide writer"><div class="tools"><button type="button" data-cmd="bold"><b>B</b></button><button type="button" data-cmd="italic"><i>I</i></button><button type="button" data-cmd="createLink">Link</button><button type="button" data-cmd="unlink">Remove link</button></div><div id="${id}" class="editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="${label}"></div></div>`;
 async function shelves(kind, label, only) {
   const list = await published(), all = (await collections(kind)).filter((c) => !only || c.id === only);
   app.innerHTML = all.map((c) => section(`${label} / <span>${esc(c.title)}</span>`, grid(pickFrom(c, list)))).join("") || section(label, `<p class="muted">Nothing here yet.</p>`);
@@ -73,15 +76,21 @@ const pages = {
   },
   features(id) { return shelves("feature", "FEATURES", id); },
   picks(id) { return shelves("pick", "BEST PICKS", id); },
+  artists(id) { return shelves("artist", "ARTIST", id); },
+  async search() {
+    const list = await published();
+    app.innerHTML = `<form id="find" class="search" role="search">${input("q", "Search by title, artist or genre", "search", "")}<button aria-label="Search">${icon('<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>')}</button></form><div id="results"></div>`;
+    const f = document.getElementById("find");
+    const draw = () => {
+      const q = f.q.value.trim().toLowerCase();
+      const found = list.filter((r) => `${r.title} ${r.artist} ${r.genre}`.toLowerCase().includes(q));
+      document.getElementById("results").innerHTML = !q ? "" : found.length ? grid(found) : `<p class="muted">No results for “${esc(f.q.value)}”.</p>`;
+    };
+    f.oninput = draw; f.onsubmit = (e) => { e.preventDefault(); draw(); }; f.q.focus();
+  },
   async reviews(cat) {
     const list = await published();
-    app.innerHTML = `<form id="filter" class="search">${input("q", "Search title or artist", "search", "")}<button aria-label="Search">${icon('<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>')}</button></form><div id="results"></div>`;
-    const f = document.getElementById("filter");
-    const draw = () => {
-      const q = f.q.value.toLowerCase();
-      document.getElementById("results").innerHTML = types.filter(([c]) => !cat || c === cat).map(([c, name]) => section(`REVIEWS / <span>${name}</span>`, grid(list.filter((r) => r.category === c && `${r.title} ${r.artist}`.toLowerCase().includes(q))))).join("");
-    };
-    f.oninput = draw; f.onsubmit = (e) => { e.preventDefault(); draw(); }; draw();
+    app.innerHTML = types.filter(([c]) => !cat || c === cat).map(([c, name]) => section(`REVIEWS / <span>${name}</span>`, grid(list.filter((r) => r.category === c)))).join("");
   },
   async review(slug) {
     const r = (await published()).find((x) => x.slug === slug);
@@ -90,8 +99,8 @@ const pages = {
     app.innerHTML = `<article class="review"><header><h1>${esc(r.title)}</h1><p class="who">${esc(r.artist)}</p><p class="details">${[plural[r.category], esc(r.genre), new Date(r.published_at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })].filter(Boolean).join(" · ")}</p>${score(r)}</header>
       ${art(r)}<div class="text">${rich(r.review_content)}</div>${r.listening_link ? `<p><a href="${esc(r.listening_link)}" target="_blank" rel="noopener">Listen to this release</a></p>` : ""}</article>`;
   },
-  about() {
-    app.innerHTML = `<div class="narrow"><h1>About KAVO</h1><p class="stand">Music, heard and reviewed.</p><div class="body"><p>KAVO Reviews is an independent digital music magazine dedicated to exploring, reviewing, and celebrating music. It features thoughtful reviews of albums, EPs, and singles, offering honest opinions, musical insights, and discoveries.</p><p>One owner and editor writes and publishes every review.</p></div></div>`;
+  async about() {
+    app.innerHTML = `<div class="narrow"><h1>About KAVO</h1><div class="text">${rich(await aboutText())}</div></div>`;
   },
   request() {
     app.innerHTML = `<div class="ask-form"><h2>SEND A REQUEST</h2><form id="f"><label>Title${input("song_title", "Title", "text", "required maxlength=200")}</label><label>Artist${input("artist", "Artist", "text", "required maxlength=200")}</label><label>Classification<select name="classification" required>${options(["Album", "Single", "Song", "EP"])}</select></label><input name="website" hidden tabindex="-1"><button>SUBMIT</button></form><p id="msg" role="status"></p></div>`;
@@ -123,7 +132,7 @@ const pages = {
     const empty = (t) => `<p class="muted">${t}</p>`;
     const activity = [...reviews.map((r) => [r.updated_at, `Review: ${esc(r.title)}`]), ...requests.map((m) => [m.created_at, `Request: ${esc(m.song_title)}`])].sort((a, b) => b[0].localeCompare(a[0])).slice(0, 6);
     const line = (a, b) => `<div class="row"><span>${a}</span><small class="muted">${b}</small></div>`;
-    app.innerHTML = `<aside><a class="logo" href="#home"><img src="assets/logo.png" alt="KAVO"></a>${[["overview", "Overview"], ["reviews", "Reviews"], ["editor", "Write a review"], ["collections", "Picks & Features"], ["requests", "Requests"]].map(([id, t]) => `<button data-tab="${id}">${t}</button>`).join("")}<a href="#home">View site</a><button id="out">Sign out</button></aside>
+    app.innerHTML = `<aside><a class="logo" href="#home"><img src="assets/logo.png" alt="KAVO"></a>${[["overview", "Overview"], ["reviews", "Reviews"], ["editor", "Write a review"], ["collections", "Collections"], ["about", "About page"], ["requests", "Requests"]].map(([id, t]) => `<button data-tab="${id}">${t}</button>`).join("")}<a href="#home">View site</a><button id="out">Sign out</button></aside>
     <div class="work">
       <section data-panel="overview"><h2>Overview</h2>
         <div class="stats">${[["Published", published], ["Drafts", drafts], ["Requests", requests.length]].map(([t, n]) => `<div class="box"><b>${n}</b>${t}</div>`).join("")}</div>
@@ -134,12 +143,13 @@ const pages = {
       <section data-panel="editor"><h2 id="heading">New review</h2><form id="f" class="box two">${input("title", "Title")}${input("artist", "Artist")}<select name="category" aria-label="Category">${options(["Album", "Single", "Song", "EP"])}</select>
         ${input("genre", "Genre", "text", "")}${input("rating", "Score (0 to 5, e.g. 4.3)", "number", "min=0 max=5 step=0.1")}<select name="verdict" aria-label="Verdict"><option value="">Auto from score</option>${verdicts.map((v, i) => `<option value="${i + 1}">${"●".repeat(i + 1)}${"○".repeat(4 - i)} ${v}</option>`).join("")}</select>${input("listening_link", "Spotify or YouTube link", "url", "")}
         <label class="wide">Artwork (max 4 MB) <input name="file" type="file" accept="image/jpeg,image/png,image/webp"></label>
-        <div class="wide writer"><div class="tools"><button type="button" data-cmd="bold"><b>B</b></button><button type="button" data-cmd="italic"><i>I</i></button><button type="button" data-cmd="createLink">Link</button><button type="button" data-cmd="unlink">Remove link</button></div><div id="editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Review"></div><textarea name="review_content" hidden></textarea></div>
+        ${writer("editor", "Review")}<textarea name="review_content" hidden></textarea>
         <label><input type="checkbox" name="is_featured" style="width:auto"> Feature on homepage</label><select name="status" aria-label="Status">${options(["draft", "published"])}</select><button class="wide">Save review</button></form><p id="msg" role="status"></p></section>
-      <section data-panel="collections"><h2>Picks &amp; Features</h2><form id="c" class="box"><select name="kind" aria-label="Type"><option value="feature">Feature</option><option value="pick">Best Pick</option></select>${input("title", "Title, e.g. This Week's Best Album")}
+      <section data-panel="collections"><h2>Collections</h2><p class="muted">Best Picks, Features and Artists shown in the menu. An artist with nothing ticked shows every review under that exact name.</p><form id="c" class="box"><select name="kind" aria-label="Type"><option value="feature">Feature</option><option value="pick">Best Pick</option><option value="artist">Artist</option></select>${input("title", "Title or artist name")}
         <div class="checks">${reviews.map((r) => `<label><input type="checkbox" name="review_ids" value="${r.id}"> ${esc(r.title)}, ${esc(r.artist)}${r.status === "draft" ? " (draft)" : ""}</label>`).join("") || empty("Write a review first.")}</div>
         <label><input type="checkbox" name="on_home"> Show on homepage (features only)</label><button>Save collection</button></form>
-        <div class="box">${sets.map((c) => `<div class="row"><span><b>${esc(c.title)}</b><br><small class="muted">${c.kind === "pick" ? "Best Pick" : "Feature"}, ${c.review_ids.length} items</small></span><button class="ghost" data-set="${c.id}">Edit</button><button class="ghost" data-del="${c.id}" data-table="collections">Delete</button></div>`).join("") || empty("No collections yet.")}</div></section>
+        <div class="box">${sets.map((c) => `<div class="row"><span><b>${esc(c.title)}</b><br><small class="muted">${{ pick: "Best Pick", feature: "Feature", artist: "Artist" }[c.kind]}, ${c.review_ids.length} selected</small></span><button class="ghost" data-set="${c.id}">Edit</button><button class="ghost" data-del="${c.id}" data-table="collections">Delete</button></div>`).join("") || empty("No collections yet.")}</div></section>
+      <section data-panel="about"><h2>About page</h2><form id="a" class="box">${writer("about-editor", "About page text")}<button>Save About page</button></form></section>
       <section data-panel="requests"><h2>Music requests</h2><div class="box">${requests.map((m) => `<div class="row"><span><b>${esc(m.song_title)}</b>, ${esc(m.artist)}<br>${m.listening_link ? `<a href="${esc(m.listening_link)}" target="_blank" rel="noopener">Listen</a>` : esc(m.classification)}<br><small class="muted">${esc(m.message)}</small></span><select data-status="${m.id}" aria-label="Status">${options(["Pending", "On Queue", "Listening", "Reviewed", "Declined"], m.status)}</select><button class="ghost" data-del="${m.id}" data-table="music_requests">Delete</button></div>`).join("") || empty("No requests yet.")}</div></section>
     </div>`;
     const show = (id) => {
@@ -160,19 +170,25 @@ const pages = {
     file.onchange = () => { preview.hidden = !file.files[0]; if (file.files[0]) preview.src = URL.createObjectURL(file.files[0]); };
     let editing = null, editingSet = null;
     const editor = document.getElementById("editor");
-    editor.onpaste = (e) => { e.preventDefault(); document.execCommand("insertText", false, e.clipboardData.getData("text/plain")); };
+    app.querySelectorAll(".editor").forEach((el) => (el.onpaste = (e) => { e.preventDefault(); document.execCommand("insertText", false, e.clipboardData.getData("text/plain")); }));
+    const aboutBox = document.getElementById("about-editor");
+    aboutBox.innerHTML = rich(await aboutText());
+    onSubmit("a", async () => {
+      const { error } = await sb.from("site_text").upsert({ key: "about", content: MARK + clean(aboutBox) });
+      toast(error ? error.message : "About page saved"); say("");
+    });
     app.querySelectorAll("[data-cmd]").forEach((b) => {
       b.onmousedown = (e) => e.preventDefault();
       b.onclick = () => {
-        const sel = getSelection(), cmd = b.dataset.cmd;
-        if (!sel.rangeCount || !editor.contains(sel.anchorNode)) return toast("Highlight some text first");
+        const box = b.closest(".writer").querySelector(".editor"), sel = getSelection(), cmd = b.dataset.cmd;
+        if (!sel.rangeCount || !box.contains(sel.anchorNode)) return toast("Highlight some text first");
         if (cmd !== "createLink") return document.execCommand(cmd);
         if (sel.isCollapsed) return toast("Highlight the words to link");
         const range = sel.getRangeAt(0).cloneRange();
         let url = prompt("Paste the link", "https://")?.trim();
         if (!url || url === "https://") return;
         if (!/^https?:\/\//i.test(url)) url = "https://" + url;
-        editor.focus(); sel.removeAllRanges(); sel.addRange(range);
+        box.focus(); sel.removeAllRanges(); sel.addRange(range);
         document.execCommand("createLink", false, url);
       };
     });
@@ -237,7 +253,7 @@ function auth(title, fields, label, fn, after = "") {
   onSubmit("f", fn);
 }
 async function menus() {
-  for (const [kind, page] of [["pick", "picks"], ["feature", "features"]]) {
+  for (const [kind, page] of [["pick", "picks"], ["feature", "features"], ["artist", "artists"]]) {
     const all = await collections(kind);
     document.getElementById("m-" + kind).innerHTML = all.map((c) => `<a href="#${page}/${c.id}">${esc(c.title)}</a>`).join("");
   }
