@@ -118,3 +118,14 @@ header nav,.btn,button,.work label,footer{font-size:.9rem}
 .profile{margin-top:.5rem}
 #suggest img,#suggest i,.profile img,.profile i{width:2.5rem;height:2.5rem;flex:none;border-radius:50%;object-fit:cover;display:grid;place-items:center;background:var(--navy);color:#fff;font-style:normal;font-weight:700}
 #suggest span,.profile span{display:grid}
+
+/* Artists */
+.card a{text-decoration:none}.card>a{display:block}.card>a:hover .cover b,.card>a:focus-visible .cover b{opacity:1}.card:hover .cover b{opacity:0}.card>a:hover h3{text-decoration:underline}
+.artist-link{color:var(--muted);text-decoration:none}.artist-link:hover{color:var(--navy);text-decoration:underline}
+.find-artist{max-width:20rem;margin-bottom:2rem}
+.people{display:grid;grid-template-columns:repeat(auto-fill,minmax(9rem,1fr));gap:2rem 1rem}
+.people a{display:flex;flex-direction:column;align-items:center;text-align:center;text-decoration:none;gap:.15rem}.people a:hover b{text-decoration:underline}
+.portrait{width:9rem;height:9rem;border-radius:50%;object-fit:cover;flex:none;display:grid;place-items:center;background:var(--navy);color:#fff;font-size:2.5rem;font-weight:700;margin-bottom:.5rem}
+.people a:hover .portrait{filter:brightness(1.2)}
+.artist-head{display:flex;gap:2rem;align-items:center;border-bottom:2px solid var(--navy);padding:1.5rem 0}.artist-head h1{margin:0}.artist-head .portrait{margin:0;width:11rem;height:11rem}.artist-head p{margin:.25rem 0}
+@media(max-width:600px){.artist-head{flex-direction:column;text-align:center}.people{grid-template-columns:repeat(2,1fr)}}

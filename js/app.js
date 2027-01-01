@@ -32,7 +32,8 @@ const clean = (node) => [...node.childNodes].map((n) => {
 }).join("");
 const MARK = "<!--rich-->";
 const rich = (s = "") => s.startsWith(MARK) ? clean(new DOMParser().parseFromString(s, "text/html").body) : esc(s).replace(/\n/g, "<br>");
-const card = (r) => `<a class="card" href="#review/${esc(r.slug)}"><span class="cover">${art(r)}<b>See Full Review</b></span><h3>${esc(r.title)}</h3><div class="muted">${esc(r.artist)}</div></a>`;
+const artistLink = (name) => `<a class="artist-link" href="#artists/${encodeURIComponent(name)}">${esc(name)}</a>`;
+const card = (r) => `<div class="card"><a href="#review/${esc(r.slug)}"><span class="cover">${art(r)}<b>See Full Review</b></span><h3>${esc(r.title)}</h3></a>${artistLink(r.artist)}</div>`;
 const types = [["Album", "Albums"], ["Single", "Singles"], ["Song", "Songs"], ["EP", "EPs"]];
 const collections = async (kind) => sb ? ok(await sb.from("collections").select("*").eq("kind", kind).order("created_at", { ascending: false })) : [];
 const pickFrom = (c, list) => c.kind === "artist" && !c.review_ids.length ? list.filter((r) => r.artist.toLowerCase() === c.title.toLowerCase()) : c.review_ids.map((id) => list.find((r) => r.id === id)).filter(Boolean);
@@ -77,10 +78,27 @@ const pages = {
   },
   features(id) { return shelves("feature", "FEATURES", id); },
   picks(id) { return shelves("pick", "BEST PICKS", id); },
-  async artists(id) {
-    const list = await published();
-    const all = (await artistList()).map((a) => ({ ...a, items: list.filter((r) => r.artist.toLowerCase() === a.name.toLowerCase()) })).filter((a) => a.items.length && (!id || a.id === id));
-    app.innerHTML = all.map((a) => section(`ARTIST / <span>${esc(a.name)}</span>`, `${a.image_url ? `<img class="portrait" src="${esc(a.image_url)}" alt="${esc(a.name)}">` : ""}${a.bio ? `<p class="bio">${esc(a.bio)}</p>` : ""}${grid(a.items)}`)).join("") || section("ARTISTS", `<p class="muted">Nothing here yet.</p>`);
+  async artists(arg) {
+    const [list, profiles] = await Promise.all([published(), artistList()]);
+    const worksOf = (n) => list.filter((r) => r.artist.toLowerCase() === n.toLowerCase());
+    const photo = (a) => a.image_url ? `<img class="portrait" src="${esc(a.image_url)}" alt="">` : `<span class="portrait" aria-hidden="true">${esc(a.name[0].toUpperCase())}</span>`;
+    const count = (n) => `${n} review${n === 1 ? "" : "s"}`;
+    if (arg) {
+      const name = decodeURIComponent(arg), a = profiles.find((p) => p.name.toLowerCase() === name.toLowerCase()) || { name, bio: "" };
+      const items = worksOf(a.name);
+      document.title = `${a.name} | KAVO Reviews`;
+      app.innerHTML = `<a class="more" href="#artists">&lt; All artists</a><div class="artist-head">${photo(a)}<div><h1>${esc(a.name)}</h1><p class="muted">${count(items.length)}</p>${a.bio ? `<p class="bio">${esc(a.bio)}</p>` : ""}</div></div>
+      ${types.map(([c, label]) => { const own = items.filter((r) => r.category === c); return own.length ? section(label, grid(own)) : ""; }).join("") || `<p class="muted">No reviews yet.</p>`}`;
+      return;
+    }
+    const all = profiles.filter((a) => worksOf(a.name).length).sort((a, b) => a.name.localeCompare(b.name));
+    app.innerHTML = `<div class="head"><h2>ARTISTS</h2></div><input id="find-artist" class="find-artist" type="search" placeholder="Find an artist" aria-label="Find an artist"><div id="people"></div>`;
+    const draw = (q) => {
+      const found = all.filter((a) => a.name.toLowerCase().includes(q.toLowerCase()));
+      document.getElementById("people").innerHTML = found.length ? `<div class="people">${found.map((a) => `<a href="#artists/${encodeURIComponent(a.name)}">${photo(a)}<b>${esc(a.name)}</b><small class="muted">${count(worksOf(a.name).length)}</small></a>`).join("")}</div>` : `<p class="muted">No artists found.</p>`;
+    };
+    document.getElementById("find-artist").oninput = (e) => draw(e.target.value);
+    draw("");
   },
   async search() {
     const list = await published();
@@ -101,7 +119,7 @@ const pages = {
     const r = (await published()).find((x) => x.slug === slug);
     if (!r) return (app.innerHTML = "<h1>Review not found</h1>");
     document.title = `${r.title} by ${r.artist} | KAVO Reviews`;
-    app.innerHTML = `<article class="review"><header><h1>${esc(r.title)}</h1><p class="who">${esc(r.artist)}</p><p class="details">${[plural[r.category], esc(r.genre), new Date(r.published_at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })].filter(Boolean).join(" · ")}</p>${score(r)}</header>
+    app.innerHTML = `<article class="review"><header><h1>${esc(r.title)}</h1><p class="who">${artistLink(r.artist)}</p><p class="details">${[plural[r.category], esc(r.genre), new Date(r.published_at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })].filter(Boolean).join(" · ")}</p>${score(r)}</header>
       ${art(r)}<div class="text">${rich(r.review_content)}</div>${r.listening_link ? `<p><a href="${esc(r.listening_link)}" target="_blank" rel="noopener">Listen to this release</a></p>` : ""}</article>`;
   },
   async about() {
@@ -301,8 +319,8 @@ function auth(title, fields, label, fn, after = "") {
   onSubmit("f", fn);
 }
 async function menus() {
-  for (const [kind, page] of [["pick", "picks"], ["feature", "features"], ["artist", "artists"]]) {
-    const all = kind === "artist" ? (await artistList()).map((a) => ({ id: a.id, title: a.name })) : await collections(kind);
+  for (const [kind, page] of [["pick", "picks"], ["feature", "features"]]) {
+    const all = await collections(kind);
     document.getElementById("m-" + kind).innerHTML = all.map((c) => `<a href="#${page}/${c.id}">${esc(c.title)}</a>`).join("");
   }
 }
