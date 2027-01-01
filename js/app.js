@@ -12,12 +12,7 @@ async function published() {
 }
 const art = (r) => r.artwork_url ? `<img class="art" src="${esc(r.artwork_url)}" alt="Artwork for ${esc(r.title)} by ${esc(r.artist)}">` : `<div class="art">KAVO</div>`;
 const meta = (r) => `<small class="meta"><b>${plural[r.category]}</b><span>${esc(r.genre)}</span><span>${new Date(r.published_at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}</span></small>`;
-const verdicts = ["Flop", "Patchy", "Solid", "Stellar", "Flawless"];
-const score = (r) => {
-  if (r.rating == null) return "";
-  const n = Math.min(5, Math.max(1, Math.round(r.rating)));
-  return `<span class="score" role="img" aria-label="${n} out of 5 discs, ${verdicts[n - 1]}">${[1, 2, 3, 4, 5].map((i) => `<i class="disc${i <= n ? " on" : ""}"></i>`).join("")}<b>${verdicts[n - 1]}</b></span>`;
-};
+const score = (r) => r.rating == null ? "" : `<span class="score">${Number(r.rating).toFixed(1)}<i>/10</i></span>`;
 const card = (r) => `<a class="card" href="#review/${esc(r.slug)}">${art(r)}<div class="top"><h3>${esc(r.title)}</h3>${score(r)}</div><div class="muted">${esc(r.artist)}</div>${meta(r)}</a>`;
 const section = (title, body, soft = "", link = "") => `<section class="${soft}"><div class="head"><h2>${title}</h2>${link}</div>${body}</section>`;
 const grid = (list) => list.length ? `<div class="grid">${list.map(card).join("")}</div>` : `<p class="muted">No reviews here yet.</p>`;
@@ -42,18 +37,18 @@ let tab = "overview";
 const pages = {
   async home() {
     const list = await published();
-    const lead = list.find((r) => r.is_featured) || list[0];
-    const rest = list.filter((r) => r !== lead);
-    const latest = rest.slice(0, 4), older = rest.slice(4, 12);
-    const picks = rest.filter((r) => r.is_featured && !latest.includes(r)).slice(0, 3);
-    const row = (r) => `<a class="line" href="#review/${esc(r.slug)}">${art(r)}<div><h3>${esc(r.title)}</h3><div class="muted">${esc(r.artist)}</div></div>${score(r)}</a>`;
-    const about = `<p>KAVO Reviews is an independent digital music magazine dedicated to exploring, reviewing, and celebrating music. It features thoughtful reviews of albums, EPs, and singles, offering honest opinions, musical insights, and discoveries.</p><p>More than just a collection of ratings, KAVO is a space for music criticism, appreciation, and conversations about the sounds that shape our listening experiences.</p>`;
-    app.innerHTML = `${lead ? `<section class="open"><a href="#review/${esc(lead.slug)}">${art(lead)}</a><div><h1><a href="#review/${esc(lead.slug)}">${esc(lead.title)}</a></h1><p class="by">${esc(lead.artist)}</p><p>${esc(lead.seo_description || lead.review_content.slice(0, 220))}</p>${score(lead)}${meta(lead)}</div></section>` : `<section class="blank"><h1>Music, heard<br>and reviewed.</h1></section>`}
-    ${latest.length ? section("Latest reviews", grid(latest), "", `<a href="#reviews">All reviews</a>`) : ""}
-    ${picks.length ? section("Editor's picks", grid(picks)) : ""}
-    ${older.length ? section("From the archive", older.map(row).join("")) : ""}
-    <section class="about"><h2>About KAVO</h2><div>${about}</div></section>
-    <section class="ask"><h2>Got a record in mind? Let KAVO hear it.</h2><a class="btn" href="#request">Request a review</a></section>`;
+    const picks = list.filter((r) => r.is_featured), lead = picks[0] || list[0];
+    const more = `<a href="#reviews">All reviews</a>`;
+    const row = (r) => `<a class="line" href="#review/${esc(r.slug)}">${art(r)}<div><h3>${esc(r.title)}</h3><div class="muted">${esc(r.artist)}</div>${meta(r)}</div>${score(r)}</a>`;
+    if (!list.length) return (app.innerHTML = `<section class="hero solo"><div><h1>Music, heard<br>and reviewed.</h1><p class="muted">Albums, EPs and singles, listened to closely and written about honestly by one independent voice. The first review is on its way.</p><a class="btn" href="#request">Request a review</a></div></section>`);
+    const latest = list.filter((r) => r !== lead && r.category !== "Feature").slice(0, 4);
+    app.innerHTML = `<section class="hero"><div><h1>Music, heard<br>and reviewed.</h1><p class="muted">Albums, EPs and singles, listened to closely and written about honestly by one independent voice.</p><a class="btn" href="#reviews">Read the reviews</a> <a class="btn ghost" href="#request">Request a review</a></div><div class="stack">${list.slice(1, 4).map(art).join("")}</div></section>
+    ${lead ? `<section class="feature">${art(lead)}<div><p>Featured review</p><h2>${esc(lead.title)}</h2><h3>${esc(lead.artist)}</h3><p>${esc(lead.seo_description || lead.review_content.slice(0, 140))}</p>${score(lead)}${meta(lead)}<p><a class="btn light" href="#review/${esc(lead.slug)}">Read the review</a></p></div></section>` : ""}
+    ${latest.length ? section("Latest reviews", grid(latest), "", more) : ""}
+    ${picks.length ? section("Editor's picks", grid(picks.slice(0, 3)), "soft") : ""}
+    ${section("Recently published", list.slice(0, 5).map(row).join(""), "", more)}
+    ${list.some((r) => !r.is_featured) ? section("Music discoveries", grid(list.filter((r) => !r.is_featured).slice(0, 4)), "soft") : ""}
+    <section class="cta"><h2>Got something I should<br>listen to? Send it my way.</h2><p>No account needed. A title, an artist and a link are enough.</p><a class="btn light" href="#request">Request a review</a></section>`;
   },
   async reviews(cat) {
     const list = await published();
@@ -75,11 +70,11 @@ const pages = {
     const r = (await published()).find((x) => x.slug === slug);
     if (!r) return (app.innerHTML = "<h1>Review not found</h1>");
     document.title = `${r.title} by ${r.artist} | KAVO Reviews`;
-    app.innerHTML = `<article class="story">${art(r)}<div><h1>${esc(r.title)}</h1><h2>${esc(r.artist)}</h2><p class="muted">${score(r)} ${meta(r)}</p>
-      <div class="body">${esc(r.review_content)}</div>${r.listening_link ? `<p><a href="${esc(r.listening_link)}" target="_blank" rel="noopener">Listen to this release</a></p>` : ""}</div></article>`;
+    app.innerHTML = `<article class="narrow">${art(r)}<h1>${esc(r.title)}</h1><h2>${esc(r.artist)}</h2><p class="muted">${score(r)} ${meta(r)}</p>
+      <div class="body">${esc(r.review_content)}</div>${r.listening_link ? `<p><a href="${esc(r.listening_link)}" target="_blank" rel="noopener">Listen to this release</a></p>` : ""}</article>`;
   },
   about() {
-    app.innerHTML = `<div class="narrow"><h1>About KAVO</h1><p class="stand">Music, heard and reviewed.</p><div class="body"><p>KAVO Reviews is an independent digital music magazine dedicated to exploring, reviewing, and celebrating music. It features thoughtful reviews of albums, EPs, and singles, offering honest opinions, musical insights, and discoveries.</p><p>More than just a collection of ratings, KAVO is a space for music criticism, appreciation, and conversations about the sounds that shape our listening experiences.</p><p>One owner and editor writes and publishes every review.</p></div></div>`;
+    app.innerHTML = `<div class="narrow"><h1>About KAVO</h1><p class="body">KAVO Reviews is an independent digital music magazine dedicated to exploring, reviewing, and celebrating music. One owner and editor writes and publishes every review, with honest opinions and musical insight.</p></div>`;
   },
   request() {
     app.innerHTML = `<div class="narrow"><h1>Got a record in mind?</h1><p>Let KAVO hear it.</p><form id="f">${input("song_title", "Song or album title")}${input("artist", "Artist name")}${input("listening_link", "Spotify or YouTube link", "url")}
@@ -120,7 +115,7 @@ const pages = {
         <div class="box"><h3>Recently published</h3>${reviews.filter((r) => r.status === "published").slice(0, 6).map((r) => line(esc(r.title), day(r.published_at))).join("") || empty("Nothing published yet.")}</div></div></section>
       <section data-panel="reviews"><h2>Reviews</h2><div class="box">${reviews.map((r) => `<div class="row"><span><b>${esc(r.title)}</b><br><small class="muted">${esc(r.artist)}, ${esc(r.category)}</small></span>${badge(r.status)}<button class="ghost" data-edit="${r.id}">Edit</button><button class="ghost" data-del="${r.id}" data-table="reviews">Delete</button></div>`).join("") || empty("No reviews yet. Write your first one.")}</div></section>
       <section data-panel="editor"><h2 id="heading">New review</h2><form id="f" class="box two">${input("title", "Title")}${input("artist", "Artist")}<select name="category" aria-label="Category">${options(["Album", "EP", "Single", "Feature"])}</select>
-        ${input("genre", "Genre", "text", "")}<select name="rating" aria-label="Rating"><option value="">No rating</option>${verdicts.map((v, i) => `<option value="${i + 1}">${"●".repeat(i + 1)}${"○".repeat(4 - i)} ${v}</option>`).join("")}</select>${input("listening_link", "Spotify or YouTube link", "url", "")}
+        ${input("genre", "Genre", "text", "")}${input("rating", "Rating (0 to 10)", "number", "min=0 max=10 step=0.1")}${input("listening_link", "Spotify or YouTube link", "url", "")}
         <label class="wide">Artwork (max 4 MB) <input name="file" type="file" accept="image/jpeg,image/png,image/webp"></label>
         <textarea class="wide" name="review_content" rows="14" placeholder="Write the review" aria-label="Review"></textarea>
         <label><input type="checkbox" name="is_featured" style="width:auto"> Feature on homepage</label><select name="status" aria-label="Status">${options(["draft", "published"])}</select><button class="wide">Save review</button></form><p id="msg" role="status"></p></section>
