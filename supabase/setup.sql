@@ -92,3 +92,19 @@ grant select on public.site_text to anon, authenticated;
 grant insert, update on public.site_text to authenticated;
 create policy read_text on public.site_text for select using (true);
 create policy admin_text on public.site_text for all using (public.is_admin()) with check (public.is_admin());
+
+-- Admin wireframe: artist profiles, 2-decimal scores, collection details
+alter table public.reviews alter column rating type numeric(4,2);
+update storage.buckets set file_size_limit=5242880 where id='artwork';
+alter table public.collections add column description text, add column artwork_url text;
+create table public.artists (
+  id uuid primary key default gen_random_uuid(), name text not null,
+  bio text not null default '', image_url text, created_at timestamptz not null default now());
+create unique index artists_name on public.artists (lower(name));
+insert into public.artists(name) select distinct on (lower(artist)) artist from public.reviews;
+alter table public.artists enable row level security;
+grant select on public.artists to anon, authenticated;
+grant insert, update, delete on public.artists to authenticated;
+create policy read_artists on public.artists for select using (public.is_admin() or exists
+  (select 1 from public.reviews r where r.status='published' and lower(r.artist)=lower(artists.name)));
+create policy admin_artists on public.artists for all using (public.is_admin()) with check (public.is_admin());

@@ -17,7 +17,7 @@ const verdicts = ["Flop", "Patchy", "Solid", "Stellar", "Flawless"];
 const score = (r) => {
   if (r.rating == null && !r.verdict) return "";
   const n = r.verdict || Math.min(5, Math.max(1, Math.round(r.rating)));
-  return `<span class="score">${r.rating == null ? "" : `<strong>${Number(r.rating).toFixed(1)}/5</strong>`}${[1, 2, 3, 4, 5].map((i) => `<i class="disc${i <= n ? " on" : ""}"></i>`).join("")}<b>${verdicts[n - 1]}</b></span>`;
+  return `<span class="score">${r.rating == null ? "" : `<strong>${Number(r.rating).toFixed(2)}/5</strong>`}${[1, 2, 3, 4, 5].map((i) => `<i class="disc${i <= n ? " on" : ""}"></i>`).join("")}<b>${verdicts[n - 1]}</b></span>`;
 };
 // Rich text: only bold, italic, links and line breaks survive
 const clean = (node) => [...node.childNodes].map((n) => {
@@ -38,10 +38,11 @@ const collections = async (kind) => sb ? ok(await sb.from("collections").select(
 const pickFrom = (c, list) => c.kind === "artist" && !c.review_ids.length ? list.filter((r) => r.artist.toLowerCase() === c.title.toLowerCase()) : c.review_ids.map((id) => list.find((r) => r.id === id)).filter(Boolean);
 const ABOUT = "KAVO Reviews is an independent digital music magazine dedicated to exploring, reviewing, and celebrating music. It features thoughtful reviews of albums, EPs, and singles, offering honest opinions, musical insights, and discoveries.";
 const aboutText = async () => (sb && ok(await sb.from("site_text").select("content").eq("key", "about").maybeSingle())?.content) || ABOUT;
+const artistList = async () => (sb ? ok(await sb.from("artists").select("*").order("name")) : []);
 const writer = (id, label) => `<div class="wide writer"><div class="tools"><button type="button" data-cmd="bold"><b>B</b></button><button type="button" data-cmd="italic"><i>I</i></button><button type="button" data-cmd="createLink">Link</button><button type="button" data-cmd="unlink">Remove link</button></div><div id="${id}" class="editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="${label}"></div></div>`;
 async function shelves(kind, label, only) {
   const list = await published(), all = (await collections(kind)).filter((c) => !only || c.id === only);
-  app.innerHTML = all.map((c) => section(`${label} / <span>${esc(c.title)}</span>`, grid(pickFrom(c, list)))).join("") || section(label, `<p class="muted">Nothing here yet.</p>`);
+  app.innerHTML = all.map((c) => section(`${label} / <span>${esc(c.title)}</span>`, `${c.artwork_url ? `<img class="banner" src="${esc(c.artwork_url)}" alt="">` : ""}${c.description ? `<p>${esc(c.description)}</p>` : ""}${grid(pickFrom(c, list))}`)).join("") || section(label, `<p class="muted">Nothing here yet.</p>`);
 }
 const section = (title, body, soft = "", link = "") => `<section class="${soft}"><div class="head"><h2>${title}</h2>${link}</div>${body}</section>`;
 const grid = (list) => list.length ? `<div class="grid">${list.map(card).join("")}</div>` : `<p class="muted">No reviews here yet.</p>`;
@@ -55,14 +56,14 @@ function onSubmit(id, fn) {
     const form = e.target, button = form.querySelector("button:not([type=button])");
     if (!sb) return say("The database isn't connected yet.");
     button.disabled = true; say("Please wait…");
-    try { await fn(Object.fromEntries(new FormData(form)), form); }
+    try { await fn(Object.fromEntries(new FormData(form, e.submitter)), form); }
     catch (err) { say(err.message); }
     button.disabled = false;
   };
 }
 const ok = ({ data, error }) => { if (error) throw error; return data; };
 
-let tab = "overview";
+let tab = "reviews";
 const pages = {
   async home() {
     const list = await published(), home = (await collections("feature")).filter((c) => c.on_home);
@@ -76,7 +77,11 @@ const pages = {
   },
   features(id) { return shelves("feature", "FEATURES", id); },
   picks(id) { return shelves("pick", "BEST PICKS", id); },
-  artists(id) { return shelves("artist", "ARTIST", id); },
+  async artists(id) {
+    const list = await published();
+    const all = (await artistList()).map((a) => ({ ...a, items: list.filter((r) => r.artist.toLowerCase() === a.name.toLowerCase()) })).filter((a) => a.items.length && (!id || a.id === id));
+    app.innerHTML = all.map((a) => section(`ARTIST / <span>${esc(a.name)}</span>`, `${a.image_url ? `<img class="portrait" src="${esc(a.image_url)}" alt="${esc(a.name)}">` : ""}${a.bio ? `<p class="bio">${esc(a.bio)}</p>` : ""}${grid(a.items)}`)).join("") || section("ARTISTS", `<p class="muted">Nothing here yet.</p>`);
+  },
   async search() {
     const list = await published();
     app.innerHTML = `<form id="find" class="search" role="search">${input("q", "Search by title, artist or genre", "search", "")}<button aria-label="Search">${icon('<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>')}</button></form><div id="results"></div>`;
@@ -122,36 +127,40 @@ const pages = {
   }); },
   async admin() {
     if (!sb || !ok(await sb.rpc("is_admin"))) return (location.hash = "kavo-desk");
-    const reviews = ok(await sb.from("reviews").select("*").order("created_at", { ascending: false }));
-    const requests = ok(await sb.from("music_requests").select("*").order("created_at", { ascending: false }));
-    const drafts = reviews.filter((r) => r.status === "draft").length;
-    const published = reviews.length - drafts;
-    const sets = ok(await sb.from("collections").select("*").order("created_at", { ascending: false }));
-    const day = (d) => new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-    const badge = (t) => `<em class="badge ${t}">${t}</em>`;
+    const get = async (t) => ok(await sb.from(t).select("*").order("created_at", { ascending: false }));
+    const [reviews, requests, allSets, artists] = await Promise.all([get("reviews"), get("music_requests"), get("collections"), artistList()]);
+    const sets = allSets.filter((c) => c.kind !== "artist");
     const empty = (t) => `<p class="muted">${t}</p>`;
-    const activity = [...reviews.map((r) => [r.updated_at, `Review: ${esc(r.title)}`]), ...requests.map((m) => [m.created_at, `Request: ${esc(m.song_title)}`])].sort((a, b) => b[0].localeCompare(a[0])).slice(0, 6);
-    const line = (a, b) => `<div class="row"><span>${a}</span><small class="muted">${b}</small></div>`;
-    app.innerHTML = `<aside><a class="logo" href="#home"><img src="assets/logo.png" alt="KAVO"></a>${[["overview", "Overview"], ["reviews", "Reviews"], ["editor", "Write a review"], ["collections", "Collections"], ["about", "About page"], ["requests", "Requests"]].map(([id, t]) => `<button data-tab="${id}">${t}</button>`).join("")}<a href="#home">View site</a><button id="out">Sign out</button></aside>
+    const field = (label, control, cls = "") => `<label class="${cls}">${label}${control}</label>`;
+    const dl = (id, items) => `<datalist id="${id}">${items.map((x) => `<option value="${esc(x)}">`).join("")}</datalist>`;
+    const actions = (attr, id, table) => `<button class="ghost" ${attr}="${id}">Edit</button><button class="ghost" data-del="${id}" data-table="${table}">Delete</button>`;
+    const search = (id, label) => `<input id="${id}" type="search" class="find" placeholder="${label}" aria-label="${label}">`;
+    const file = (label) => field(label, `<input name="file" type="file" accept="image/jpeg,image/png,image/webp">`);
+    app.innerHTML = `<aside><a class="word" href="#home">KΛVO</a>${[["reviews", "Reviews"], ["editor", "Write a review"], ["collections", "Collections"], ["artists", "Artists"], ["about", "About Page"], ["requests", "Requests"]].map(([id, t]) => `<button data-tab="${id}">${t}</button>`).join("")}<button id="out">Sign Out</button></aside>
     <div class="work">
-      <section data-panel="overview"><h2>Overview</h2>
-        <div class="stats">${[["Published", published], ["Drafts", drafts], ["Requests", requests.length]].map(([t, n]) => `<div class="box"><b>${n}</b>${t}</div>`).join("")}</div>
-        <button data-tab="editor">Write a review</button>
-        <div class="cols"><div class="box"><h3>Recent activity</h3>${activity.map(([d, t]) => line(t, day(d))).join("") || empty("No activity yet.")}</div>
-        <div class="box"><h3>Recently published</h3>${reviews.filter((r) => r.status === "published").slice(0, 6).map((r) => line(esc(r.title), day(r.published_at))).join("") || empty("Nothing published yet.")}</div></div></section>
-      <section data-panel="reviews"><h2>Reviews</h2><div class="box">${reviews.map((r) => `<div class="row"><span><b>${esc(r.title)}</b><br><small class="muted">${esc(r.artist)}, ${esc(r.category)}</small></span>${badge(r.status)}<button class="ghost" data-edit="${r.id}">Edit</button><button class="ghost" data-del="${r.id}" data-table="reviews">Delete</button></div>`).join("") || empty("No reviews yet. Write your first one.")}</div></section>
-      <section data-panel="editor"><h2 id="heading">New review</h2><form id="f" class="box two">${input("title", "Title")}${input("artist", "Artist")}<select name="category" aria-label="Category">${options(["Album", "Single", "Song", "EP"])}</select>
-        ${input("genre", "Genre", "text", "")}${input("rating", "Score (0 to 5, e.g. 4.3)", "number", "min=0 max=5 step=0.1")}<select name="verdict" aria-label="Verdict"><option value="">Auto from score</option>${verdicts.map((v, i) => `<option value="${i + 1}">${"●".repeat(i + 1)}${"○".repeat(4 - i)} ${v}</option>`).join("")}</select>${input("listening_link", "Spotify or YouTube link", "url", "")}
-        <label class="wide">Artwork (max 4 MB) <input name="file" type="file" accept="image/jpeg,image/png,image/webp"></label>
-        ${writer("editor", "Review")}<textarea name="review_content" hidden></textarea>
-        <label><input type="checkbox" name="is_featured" style="width:auto"> Feature on homepage</label><select name="status" aria-label="Status">${options(["draft", "published"])}</select><button class="wide">Save review</button></form><p id="msg" role="status"></p></section>
-      <section data-panel="collections"><h2>Collections</h2><p class="muted">Best Picks, Features and Artists shown in the menu. An artist with nothing ticked shows every review under that exact name.</p><form id="c" class="box"><select name="kind" aria-label="Type"><option value="feature">Feature</option><option value="pick">Best Pick</option><option value="artist">Artist</option></select>${input("title", "Title or artist name")}
-        <div class="checks">${reviews.map((r) => `<label><input type="checkbox" name="review_ids" value="${r.id}"> ${esc(r.title)}, ${esc(r.artist)}${r.status === "draft" ? " (draft)" : ""}</label>`).join("") || empty("Write a review first.")}</div>
-        <label><input type="checkbox" name="on_home"> Show on homepage (features only)</label><button>Save collection</button></form>
-        <div class="box">${sets.map((c) => `<div class="row"><span><b>${esc(c.title)}</b><br><small class="muted">${{ pick: "Best Pick", feature: "Feature", artist: "Artist" }[c.kind]}, ${c.review_ids.length} selected</small></span><button class="ghost" data-set="${c.id}">Edit</button><button class="ghost" data-del="${c.id}" data-table="collections">Delete</button></div>`).join("") || empty("No collections yet.")}</div></section>
-      <section data-panel="about"><h2>About page</h2><form id="a" class="box">${writer("about-editor", "About page text")}<button>Save About page</button></form></section>
-      <section data-panel="requests"><h2>Music requests</h2><div class="box">${requests.map((m) => `<div class="row"><span><b>${esc(m.song_title)}</b>, ${esc(m.artist)}<br>${m.listening_link ? `<a href="${esc(m.listening_link)}" target="_blank" rel="noopener">Listen</a>` : esc(m.classification)}<br><small class="muted">${esc(m.message)}</small></span><select data-status="${m.id}" aria-label="Status">${options(["Pending", "On Queue", "Listening", "Reviewed", "Declined"], m.status)}</select><button class="ghost" data-del="${m.id}" data-table="music_requests">Delete</button></div>`).join("") || empty("No requests yet.")}</div></section>
+    <section data-panel="reviews"><h2>Reviews</h2>${search("find-reviews", "Search")}<div id="review-rows">${reviews.map((r) => `<div class="row"><span><b>${esc(r.title)}</b><br><small class="muted">${esc(r.artist)} · ${esc(r.category)} · ${esc(r.genre)} · ${r.status}</small></span>${actions("data-edit", r.id, "reviews")}</div>`).join("") || empty("No reviews yet.")}</div></section>
+    <section data-panel="editor"><h2 id="heading">New Review</h2><form id="f" class="box two">
+      ${field("Title", `<input name="title" required>`)}${field("Artist", `<input name="artist" list="dl-artist" autocomplete="off" required>`)}
+      ${field("Category", `<input name="category" list="dl-category" autocomplete="off" required>`)}${field("Genre", `<input name="genre" list="dl-genre" autocomplete="off">`)}
+      ${field("Score", `<input name="rating" type="number" min="0" max="5" step="0.01" placeholder="4.69">`)}${field("Verdict", `<select name="verdict"><option value="">Auto from score</option>${verdicts.map((v, i) => `<option value="${i + 1}">${"●".repeat(i + 1)}${"○".repeat(4 - i)} ${v}</option>`).join("")}</select>`)}
+      ${field("Spotify or YouTube Link", `<input name="listening_link" type="url">`)}${file("Artwork (max 5 MB)")}
+      <label class="wide check"><input type="checkbox" name="is_featured"> Feature on homepage</label>
+      <div class="wide">Review</div>${writer("editor", "Review")}
+      <div class="wide buttons"><button class="ghost" name="status" value="draft">Save draft</button><button name="status" value="published">Publish review</button></div>
+      ${dl("dl-artist", artists.map((a) => a.name))}${dl("dl-category", types.map(([c]) => c))}${dl("dl-genre", [...new Set(reviews.map((r) => r.genre).filter(Boolean))])}</form><p id="msg" role="status"></p></section>
+    <section data-panel="collections"><h2>Collections</h2><form id="c" class="box stackform">
+      ${field("Type", `<select name="kind"><option value="feature">Feature</option><option value="pick">Best Pick</option></select>`)}
+      ${search("find-picks", "Search review")}<div class="checks">${reviews.map((r) => `<label><input type="checkbox" name="review_ids" value="${r.id}"> ${esc(r.title)}, ${esc(r.artist)}${r.status === "draft" ? " (draft)" : ""}</label>`).join("") || empty("Write a review first.")}</div>
+      ${field("Collection Title", `<input name="title" required maxlength="120">`)}${field("Description", `<input name="description">`)}${file("Artwork (max 5 MB)")}
+      <label class="check"><input type="checkbox" name="on_home"> Feature on homepage</label><button>Save collection</button></form>
+      ${sets.map((c) => `<div class="row"><span><b>${esc(c.title)}</b><br><small class="muted">${c.kind === "pick" ? "Best Pick" : "Feature"} · ${c.review_ids.length} reviews</small></span>${actions("data-set", c.id, "collections")}</div>`).join("")}</section>
+    <section data-panel="artists"><h2>Artists</h2><form id="ar" class="box stackform" hidden>
+      ${field("Name", `<input name="name" required>`)}${field("Bio", `<textarea name="bio" rows="5"></textarea>`)}${file("Photo (max 5 MB)")}<button>Save artist</button></form>
+      ${search("find-artists", "Search artist")}<div id="artist-rows">${artists.map((a) => `<div class="row"><span><b>${esc(a.name)}</b><br><small class="muted">${reviews.filter((r) => r.artist.toLowerCase() === a.name.toLowerCase()).length} reviews</small></span>${actions("data-artist", a.id, "artists")}</div>`).join("") || empty("Artist profiles appear here when you save a review.")}</div></section>
+    <section data-panel="about"><h2>About page</h2><form id="a" class="box">${writer("about-editor", "About description")}<div class="buttons"><button>Publish</button></div></form></section>
+    <section data-panel="requests"><h2>Music requests</h2>${requests.map((m) => `<div class="row"><span><b>${esc(m.song_title)}</b>, ${esc(m.artist)}<br><small class="muted">${esc(m.classification)} ${esc(m.message)}</small> ${m.listening_link ? `<a href="${esc(m.listening_link)}" target="_blank" rel="noopener">Listen</a>` : ""}</span><select data-status="${m.id}" aria-label="Status">${options(["Pending", "On Queue", "Listening", "Reviewed", "Declined"], m.status)}</select><button class="ghost" data-del="${m.id}" data-table="music_requests">Delete</button></div>`).join("") || empty("No requests yet.")}</section>
     </div>`;
+    const $ = (id) => document.getElementById(id);
     const show = (id) => {
       tab = id;
       app.querySelectorAll("[data-panel]").forEach((p) => (p.hidden = p.dataset.panel !== id));
@@ -159,24 +168,26 @@ const pages = {
     };
     app.querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => show(b.dataset.tab)));
     show(tab);
-    app.querySelectorAll("form.two [aria-label]").forEach((el) => {
-      const label = document.createElement("label");
-      label.textContent = el.getAttribute("aria-label");
-      if (el.classList.contains("wide")) label.className = "wide";
-      el.before(label); label.append(el);
+    $("out").onclick = async () => { await sb.auth.signOut(); location.hash = "home"; };
+    const filter = (input, rows) => ($(input).oninput = (e) => app.querySelectorAll(rows).forEach((el) => (el.hidden = !el.textContent.toLowerCase().includes(e.target.value.toLowerCase()))));
+    filter("find-reviews", "#review-rows .row"); filter("find-artists", "#artist-rows .row"); filter("find-picks", ".checks label");
+    app.querySelectorAll(".find").forEach((el) => (el.onkeydown = (e) => e.key === "Enter" && e.preventDefault()));
+    $("f").onkeydown = (e) => { if (e.key === "Enter" && e.target.tagName === "INPUT") e.preventDefault(); };
+
+    const upload = async (f) => {
+      if (f.size > 5 * 1024 * 1024) throw Error("The image is larger than 5 MB.");
+      const path = `${crypto.randomUUID()}.${f.type.split("/")[1]}`;
+      ok(await sb.storage.from("artwork").upload(path, f));
+      return sb.storage.from("artwork").getPublicUrl(path).data.publicUrl;
+    };
+    const save = (table, row, id) => (id ? sb.from(table).update(row).eq("id", id) : sb.from(table).insert(row));
+    const form = (id, fn) => onSubmit(id, async (...args) => {
+      try { await fn(...args); } catch (e) { toast(e.message); }
+      say("");
     });
-    const file = app.querySelector('[name="file"]'), preview = new Image();
-    preview.className = "preview"; preview.alt = "Selected artwork"; preview.hidden = true; file.after(preview);
-    file.onchange = () => { preview.hidden = !file.files[0]; if (file.files[0]) preview.src = URL.createObjectURL(file.files[0]); };
-    let editing = null, editingSet = null;
-    const editor = document.getElementById("editor");
+    let editing = null, editingSet = null, editingArtist = null;
+    const editor = $("editor"), aboutBox = $("about-editor");
     app.querySelectorAll(".editor").forEach((el) => (el.onpaste = (e) => { e.preventDefault(); document.execCommand("insertText", false, e.clipboardData.getData("text/plain")); }));
-    const aboutBox = document.getElementById("about-editor");
-    aboutBox.innerHTML = rich(await aboutText());
-    onSubmit("a", async () => {
-      const { error } = await sb.from("site_text").upsert({ key: "about", content: MARK + clean(aboutBox) });
-      toast(error ? error.message : "About page saved"); say("");
-    });
     app.querySelectorAll("[data-cmd]").forEach((b) => {
       b.onmousedown = (e) => e.preventDefault();
       b.onclick = () => {
@@ -192,47 +203,53 @@ const pages = {
         document.execCommand("createLink", false, url);
       };
     });
-    app.querySelectorAll("[data-set]").forEach((b) => b.onclick = () => {
-      const c = sets.find((x) => x.id === b.dataset.set), f = document.getElementById("c");
-      editingSet = c.id; f.kind.value = c.kind; f.title.value = c.title; f.on_home.checked = c.on_home;
-      f.querySelectorAll('[name="review_ids"]').forEach((x) => (x.checked = c.review_ids.includes(x.value))); scrollTo(0, 0);
-    });
-    onSubmit("c", async (v, form) => {
-      const row = { kind: v.kind, title: v.title, on_home: !!v.on_home, review_ids: new FormData(form).getAll("review_ids") };
-      const { error } = await (editingSet ? sb.from("collections").update(row).eq("id", editingSet) : sb.from("collections").insert(row));
-      if (error) return toast(error.message);
-      await render(); toast("Collection saved");
-    });
-    document.getElementById("out").onclick = async () => { await sb.auth.signOut(); location.hash = "home"; };
-    app.querySelectorAll("[data-edit]").forEach((b) => b.onclick = () => {
-      editing = reviews.find((r) => r.id === b.dataset.edit);
-      const f = document.getElementById("f");
-      for (const el of f.elements) if (el.name && el.type !== "file") el.type === "checkbox" ? (el.checked = editing.is_featured) : (el.value = editing[el.name] ?? "");
-      editor.innerHTML = rich(editing.review_content);
-      document.getElementById("heading").textContent = "Edit review"; show("editor"); scrollTo(0, 0);
-    });
-    app.querySelectorAll("[data-del]").forEach((b) => b.onclick = async () => {
+    const fill = (el, data) => { for (const c of el.elements) if (c.name && c.type !== "file" && c.tagName !== "BUTTON" && c.name !== "review_ids") c.type === "checkbox" ? (c.checked = data[c.name]) : (c.value = data[c.name] ?? ""); };
+    const on = (attr, fn) => app.querySelectorAll(`[data-${attr}]`).forEach((b) => (b.onclick = () => { fn(b.dataset[attr]); scrollTo(0, 0); }));
+    on("edit", (id) => { editing = reviews.find((r) => r.id === id); fill($("f"), editing); editor.innerHTML = rich(editing.review_content); $("heading").textContent = "Edit Review"; show("editor"); });
+    on("set", (id) => { const c = sets.find((x) => x.id === id); editingSet = id; fill($("c"), c); app.querySelectorAll('[name="review_ids"]').forEach((x) => (x.checked = c.review_ids.includes(x.value))); });
+    on("artist", (id) => { editingArtist = artists.find((a) => a.id === id); $("ar").hidden = false; fill($("ar"), editingArtist); });
+    app.querySelectorAll("[data-del]").forEach((b) => (b.onclick = async () => {
       if (b.textContent === "Delete") return (b.textContent = "Confirm delete");
       const { error } = await sb.from(b.dataset.table).delete().eq("id", b.dataset.del);
       if (error) return toast(error.message);
       await render(); toast("Deleted");
-    });
-    app.querySelectorAll("[data-status]").forEach((s) => s.onchange = async () => {
+    }));
+    app.querySelectorAll("[data-status]").forEach((s) => (s.onchange = async () => {
       const { error } = await sb.from("music_requests").update({ status: s.value }).eq("id", s.dataset.status);
       toast(error ? error.message : "Status updated");
-    });
-    onSubmit("f", async ({ file, ...v }) => {
-      v.is_featured = !!v.is_featured; v.rating = v.rating || null; v.verdict = v.verdict || null; v.review_content = MARK + clean(editor); v.listening_link = v.listening_link || null;
-      if (file.size) {
-        const path = `${crypto.randomUUID()}.${file.type.split("/")[1]}`;
-        ok(await sb.storage.from("artwork").upload(path, file));
-        v.artwork_url = sb.storage.from("artwork").getPublicUrl(path).data.publicUrl;
-      }
-      v.updated_at = new Date().toISOString();
-      if (v.status === "published" && editing?.status !== "published") v.published_at = new Date().toISOString();
+    }));
+    form("f", async ({ file, ...v }) => {
+      const type = types.find(([c]) => c.toLowerCase() === v.category.trim().toLowerCase());
+      if (!type) throw Error("Category must be Album, Single, Song or EP.");
+      const known = artists.find((a) => a.name.toLowerCase() === v.artist.trim().toLowerCase());
+      v.category = type[0]; v.artist = known ? known.name : v.artist.trim(); v.genre = v.genre.trim();
+      v.status ||= editing?.status || "draft";
+      v.is_featured = !!v.is_featured; v.rating = v.rating || null; v.verdict = v.verdict || null; v.listening_link = v.listening_link || null;
+      v.review_content = MARK + clean(editor); v.updated_at = new Date().toISOString();
+      if (file.size) v.artwork_url = await upload(file);
+      if (v.status === "published" && editing?.status !== "published") v.published_at = v.updated_at;
       if (!editing) v.slug = `${v.artist}-${v.title}`.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-") + "-" + Date.now().toString(36);
-      ok(await (editing ? sb.from("reviews").update(v).eq("id", editing.id) : sb.from("reviews").insert(v)));
-      await render(); toast("Review saved");
+      ok(await save("reviews", v, editing?.id));
+      if (!known) ok(await sb.from("artists").insert({ name: v.artist }));
+      tab = "reviews"; await render(); toast(v.status === "published" ? "Review published" : "Draft saved");
+    });
+    form("c", async ({ file, ...v }, el) => {
+      const row = { kind: v.kind, title: v.title, description: v.description, on_home: !!v.on_home, review_ids: new FormData(el).getAll("review_ids") };
+      if (file.size) row.artwork_url = await upload(file);
+      ok(await save("collections", row, editingSet));
+      await render(); toast("Collection saved");
+    });
+    form("ar", async ({ file, ...v }) => {
+      v.name = v.name.trim();
+      if (file.size) v.image_url = await upload(file);
+      ok(await save("artists", v, editingArtist.id));
+      if (v.name !== editingArtist.name) ok(await sb.from("reviews").update({ artist: v.name }).eq("artist", editingArtist.name));
+      await render(); toast("Artist saved");
+    });
+    aboutBox.innerHTML = rich(await aboutText());
+    form("a", async () => {
+      ok(await sb.from("site_text").upsert({ key: "about", content: MARK + clean(aboutBox) }));
+      toast("About page published");
     });
   },
 };
@@ -254,7 +271,7 @@ function auth(title, fields, label, fn, after = "") {
 }
 async function menus() {
   for (const [kind, page] of [["pick", "picks"], ["feature", "features"], ["artist", "artists"]]) {
-    const all = await collections(kind);
+    const all = kind === "artist" ? (await artistList()).map((a) => ({ id: a.id, title: a.name })) : await collections(kind);
     document.getElementById("m-" + kind).innerHTML = all.map((c) => `<a href="#${page}/${c.id}">${esc(c.title)}</a>`).join("");
   }
 }
