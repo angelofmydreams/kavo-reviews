@@ -129,3 +129,8 @@ header nav,.btn,button,.work label,footer{font-size:.9rem}
 .people a:hover .portrait{filter:brightness(1.2)}
 .artist-head{display:flex;gap:2rem;align-items:center;border-bottom:2px solid var(--navy);padding:1.5rem 0}.artist-head h1{margin:0}.artist-head .portrait{margin:0;width:11rem;height:11rem}.artist-head p{margin:.25rem 0}
 @media(max-width:600px){.artist-head{flex-direction:column;text-align:center}.people{grid-template-columns:repeat(2,1fr)}}
+
+.suggest{position:absolute;left:0;right:0;z-index:6;background:#fff;border:1px solid var(--navy);max-height:16rem;overflow:auto}.suggest p{margin:0;padding:.6rem}
+.suggest button{display:block;width:100%;text-align:left;background:#fff;color:var(--navy);border:0;border-bottom:1px solid var(--line);border-radius:0}.suggest button:hover:not(:disabled){background:var(--soft);color:var(--navy)}
+.chips{display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.5rem}.chip{display:inline-flex;align-items:center;gap:.25rem;background:var(--navy);color:#fff;border-radius:2rem;padding:.2rem .3rem .2rem .8rem;font-size:.85rem}
+.chip button{background:none;border:0;padding:0 .45rem;color:#fff;font-size:1.1rem;line-height:1.2}
