@@ -59,15 +59,19 @@ function onSubmit(id, fn) {
     e.preventDefault();
     const form = e.target, button = form.querySelector("button:not([type=button])");
     if (!sb) return say("The database isn't connected yet.");
+    // Read the fields before disabling the button, or the clicked button's value (Publish) is lost.
+    const values = Object.fromEntries(new FormData(form, e.submitter));
     button.disabled = true; say("Please wait…");
-    try { await fn(Object.fromEntries(new FormData(form, e.submitter)), form); }
+    try { await fn(values, form); }
     catch (err) { say(err.message); }
     button.disabled = false;
   };
 }
 const ok = ({ data, error }) => { if (error) throw error; return data; };
 
-let tab = "reviews";
+let tab = "overview";
+let unsaved = false;
+addEventListener("beforeunload", (e) => { if (unsaved) e.preventDefault(); });
 const pages = {
   async home() {
     const list = await published(), home = [...await collections("feature"), ...await collections("pick")].filter((c) => c.on_home && pickFrom(c, list).length);
@@ -103,20 +107,8 @@ const pages = {
     document.getElementById("find-artist").oninput = (e) => draw(e.target.value);
     draw("");
   },
-  async search() {
-    const [list, profiles] = await Promise.all([published(), artistList()]);
-    app.innerHTML = `<form id="find" class="search" role="search">${input("q", "Search by artist, title or genre", "search", 'autocomplete="off"')}<button aria-label="Search">${icon('<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>')}</button></form><div id="results" aria-live="polite"></div>`;
-    const f = document.getElementById("find");
-    const draw = () => {
-      const q = f.q.value.trim().toLowerCase(), out = document.getElementById("results");
-      if (!q) return (out.innerHTML = "");
-      const people = profiles.map((a) => ({ ...a, count: list.filter((r) => r.artist.toLowerCase() === a.name.toLowerCase()).length })).filter((a) => a.count && a.name.toLowerCase().includes(q));
-      const found = list.filter((r) => `${r.title} ${r.artist} ${r.genre}`.toLowerCase().includes(q));
-      out.innerHTML = (people.length ? `<div class="hits">${people.map((a) => `<a href="#artists/${encodeURIComponent(a.name)}">${a.image_url ? `<img class="portrait" src="${esc(a.image_url)}" alt="">` : `<span class="portrait" aria-hidden="true">${esc(a.name[0].toUpperCase())}</span>`}<span><b>${esc(a.name)}</b><small class="muted">Artist · ${a.count} review${a.count === 1 ? "" : "s"}</small></span></a>`).join("")}</div>` : "")
-        + (found.length ? section("Reviews", grid(found)) : people.length ? "" : `<p class="muted">No results for “${esc(f.q.value)}”.</p>`);
-    };
-    f.q.oninput = draw; f.onsubmit = (e) => { e.preventDefault(); draw(); }; f.q.focus();
-  },
+  // Old links to #search: show the front page with the search bar open.
+  async search() { await pages.home(); openSearch(); },
   async reviews(cat) {
     const list = await published();
     app.innerHTML = types.filter(([c]) => !cat || c === cat).map(([c, name]) => section(`REVIEWS / <span>${name}</span>`, grid(list.filter((r) => r.category === c)))).join("");
@@ -154,47 +146,105 @@ const pages = {
     const get = async (t) => ok(await sb.from(t).select("*").order("created_at", { ascending: false }));
     const [reviews, requests, allSets, artists] = await Promise.all([get("reviews"), get("music_requests"), get("collections"), artistList()]);
     const sets = allSets.filter((c) => c.kind !== "artist");
-    const empty = (t) => `<p class="muted">${t}</p>`;
-    const field = (label, control, cls = "") => `<label class="${cls}">${label}${control}</label>`;
-    const dl = (id, items) => `<datalist id="${id}">${items.map((x) => `<option value="${esc(x)}">`).join("")}</datalist>`;
-    const actions = (attr, id, table) => `<button class="ghost" ${attr}="${id}">Edit</button><button class="ghost" data-del="${id}" data-table="${table}">Delete</button>`;
+    const empty = (t) => `<p class="empty-note">${t}</p>`;
+    const field = (label, control, hint = "") => `<label class="f">${label}${control}${hint ? `<small>${hint}</small>` : ""}</label>`;
+    const picture = (url, round = "") => url ? `<img class="thumb ${round}" src="${esc(url)}" alt="" loading="lazy">` : `<span class="thumb ${round}" aria-hidden="true">K</span>`;
+    const actions = (attr, id, table) => `<div class="acts"><button type="button" class="ghost" ${attr}="${id}">Edit</button><button type="button" class="danger" data-del="${id}" data-table="${table}">Delete</button></div>`;
     const search = (id, label) => `<input id="${id}" type="search" class="find" placeholder="${label}" aria-label="${label}">`;
-    const file = (label) => field(label, `<input name="file" type="file" accept="image/jpeg,image/png,image/webp">`);
-    app.innerHTML = `<aside><a class="word" href="#home">KΛVO</a>${[["reviews", "Reviews"], ["editor", "Write a review"], ["collections", "Collections"], ["artists", "Artists"], ["about", "About Page"], ["requests", "Requests"]].map(([id, t]) => `<button data-tab="${id}">${t}</button>`).join("")}<button id="out">Sign Out</button></aside>
+    const file = (label) => `<label class="f">${label}<input name="file" type="file" accept="image/jpeg,image/png,image/webp"><img class="shot" alt="Selected image" hidden><small>JPG, PNG or WebP, up to 5 MB.</small></label>`;
+    const head = (title, sub, action = "") => `<div class="top"><div><h2>${title}</h2><p>${sub}</p></div>${action}</div>`;
+    const chips = (name, list) => `<div class="filters" data-filter="${name}">${list.map(([v, t, n], i) => `<button type="button" data-value="${v}" aria-pressed="${!i}">${t} <span>${n}</span></button>`).join("")}</div>`;
+    const day = (d) => new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+    const drafts = reviews.filter((r) => r.status === "draft"), live = reviews.length - drafts.length;
+    const pending = requests.filter((m) => m.status === "Pending");
+    const statuses = ["Pending", "On Queue", "Listening", "Reviewed", "Declined"];
+    const nav = [["overview", "Overview", '<rect x="3" y="3" width="7" height="9"/><rect x="14" y="3" width="7" height="5"/><rect x="14" y="12" width="7" height="9"/><rect x="3" y="16" width="7" height="5"/>'],
+      ["reviews", "Reviews", '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'],
+      ["editor", "Write a review", '<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>'],
+      ["collections", "Collections", '<path d="M3 7h18v13H3zM6 4h12"/>'],
+      ["artists", "Artists", '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/>'],
+      ["about", "About page", '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>'],
+      ["requests", "Requests", '<path d="M4 4h16v16H4zM4 13h5l1 3h4l1-3h5"/>']];
+    app.innerHTML = `<aside><a class="word" href="#home" title="Back to the site">KΛVO</a><div class="tabs">${nav.map(([id, t, d]) => `<button type="button" data-tab="${id}">${icon(d)}<span>${t}</span>${id === "requests" && pending.length ? `<em>${pending.length}</em>` : ""}</button>`).join("")}</div><div class="foot"><a href="#home">View site</a><button type="button" id="out">Sign out</button></div></aside>
     <div class="work">
-    <section data-panel="reviews"><h2>Reviews</h2>${search("find-reviews", "Search")}<div id="review-rows">${reviews.map((r) => `<div class="row"><span><b>${esc(r.title)}</b><br><small class="muted">${esc(r.artist)} · ${esc(r.category)} · ${esc(r.genre)} · ${r.status}</small></span>${actions("data-edit", r.id, "reviews")}</div>`).join("") || empty("No reviews yet.")}</div></section>
-    <section data-panel="editor"><h2 id="heading">New Review</h2><form id="f" class="box two">
-      ${field("Title", `<input name="title" required>`)}<div class="picker">${field("Artist", `<input name="artist" autocomplete="off" placeholder="Type an artist name" required>`)}<div id="suggest" hidden></div><div id="chosen"></div></div>
-      ${field("Category", `<input name="category" list="dl-category" autocomplete="off" required>`)}<div class="picker">${field("Genre", `<input id="genre-q" autocomplete="off" placeholder="Type a genre, then pick or add">`)}<div id="genre-list" class="suggest" hidden></div><div id="genre-chips" class="chips"></div></div>
-      ${field("Score", `<input name="rating" type="number" min="0" max="5" step="0.01" placeholder="4.69">`)}${field("Verdict", `<select name="verdict"><option value="">Auto from score</option>${verdicts.map((v, i) => `<option value="${i + 1}">${"●".repeat(i + 1)}${"○".repeat(4 - i)} ${v}</option>`).join("")}</select>`)}
-      ${field("Spotify or YouTube Link", `<input name="listening_link" type="url">`)}${file("Artwork (max 5 MB)")}
-      <label class="wide check"><input type="checkbox" name="is_featured"> Feature on homepage</label>
-      <div class="wide">Review</div>${writer("editor", "Review")}
-      <div class="wide buttons"><button class="ghost" name="status" value="draft">Save draft</button><button name="status" value="published">Publish review</button></div>
-      ${dl("dl-category", types.map(([c]) => c))}</form><p id="msg" role="status"></p></section>
-    <section data-panel="collections"><h2>Collections</h2><form id="c" class="box stackform">
-      ${field("Type", `<select name="kind"><option value="feature">Feature</option><option value="pick">Best Pick</option></select>`)}
-      <div class="picker">${field("Reviews in this collection", `<input id="pick-q" autocomplete="off" placeholder="Search a title or artist to add">`)}<div id="pick-list" class="suggest" hidden></div><div id="pick-chips" class="chips"></div></div>
-      ${field("Collection Title", `<input name="title" required maxlength="120">`)}${field("Description", `<input name="description">`)}${file("Artwork (max 5 MB)")}
-      <label class="check"><input type="checkbox" name="on_home"> Show on homepage</label><button>Save collection</button></form>
-      ${sets.map((c) => `<div class="row"><span><b>${esc(c.title)}</b><br><small class="muted">${c.kind === "pick" ? "Best Pick" : "Feature"} · ${c.review_ids.length} reviews</small></span>${actions("data-set", c.id, "collections")}</div>`).join("")}</section>
-    <section data-panel="artists"><h2>Artists</h2><p><button type="button" id="add-artist">Add artist</button></p><form id="ar" class="box stackform" hidden>
-      ${field("Name", `<input name="name" required>`)}${field("Bio", `<textarea name="bio" rows="5"></textarea>`)}${file("Photo (max 5 MB)")}<button>Save artist</button></form>
-      ${search("find-artists", "Search artist")}<div id="artist-rows">${artists.map((a) => `<div class="row"><span><b>${esc(a.name)}</b><br><small class="muted">${reviews.filter((r) => r.artist.toLowerCase() === a.name.toLowerCase()).length} reviews</small></span>${actions("data-artist", a.id, "artists")}</div>`).join("") || empty("No artist profiles yet.")}</div></section>
-    <section data-panel="about"><h2>About page</h2><form id="a" class="box">${writer("about-editor", "About description")}<div class="buttons"><button>Publish</button></div></form></section>
-    <section data-panel="requests"><h2>Music requests</h2>${requests.map((m) => `<div class="row"><span><b>${esc(m.song_title)}</b>, ${esc(m.artist)}<br><small class="muted">${esc(m.classification)} ${esc(m.message)}</small> ${m.listening_link ? `<a href="${esc(m.listening_link)}" target="_blank" rel="noopener">Listen</a>` : ""}</span><select data-status="${m.id}" aria-label="Status">${options(["Pending", "On Queue", "Listening", "Reviewed", "Declined"], m.status)}</select><button class="ghost" data-del="${m.id}" data-table="music_requests">Delete</button></div>`).join("") || empty("No requests yet.")}</section>
+    <section data-panel="overview">${head("Overview", "What's happening in your magazine.", '<button type="button" data-new>Write a review</button>')}
+      <div class="stats">${[["reviews", live, "Published"], ["reviews", drafts.length, "Drafts"], ["requests", pending.length, "Pending requests"], ["artists", artists.length, "Artists"]].map(([to, n, t]) => `<button type="button" data-go="${to}"><b>${n}</b><span>${t}</span></button>`).join("")}</div>
+      <div class="cols"><div class="card-box"><h3>Continue a draft</h3>${drafts.slice(0, 4).map((r) => `<button type="button" class="line-btn" data-edit="${r.id}"><b>${esc(r.title)}</b><small>${esc(r.artist)}</small></button>`).join("") || empty("No drafts waiting.")}</div>
+      <div class="card-box"><h3>New requests</h3>${pending.slice(0, 4).map((m) => `<button type="button" class="line-btn" data-go="requests"><b>${esc(m.song_title)}</b><small>${esc(m.artist)}, ${day(m.created_at)}</small></button>`).join("") || empty("No pending requests.")}</div></div></section>
+
+    <section data-panel="reviews">${head("Reviews", `${live} published, ${drafts.length} draft${drafts.length === 1 ? "" : "s"}`, '<button type="button" data-new>Write a review</button>')}
+      <div class="bar">${search("find-reviews", "Search title, artist or genre")}${chips("reviews", [["", "All", reviews.length], ["published", "Published", live], ["draft", "Drafts", drafts.length]])}</div>
+      <div id="review-rows">${reviews.map((r) => `<div class="row" data-state="${r.status}">${picture(r.artwork_url)}<div class="info"><b>${esc(r.title)}</b><small>${esc([r.artist, r.category, r.genre].filter(Boolean).join(" · "))}</small></div><span class="pill ${r.status}">${r.status === "draft" ? "Draft" : "Published"}</span>${actions("data-edit", r.id, "reviews")}</div>`).join("") || empty("No reviews yet. Write your first one.")}</div></section>
+
+    <section data-panel="editor">${head('<span id="heading">New review</span>', "Fields marked * are required.")}
+      <form id="f" class="editor-grid">
+        <div class="card-box">
+          ${field("Title *", `<input name="title" required maxlength="200">`)}
+          <div class="picker">${field("Artist *", `<input name="artist" autocomplete="off" placeholder="Type an artist name" required>`)}<div id="suggest" hidden></div><div id="chosen"></div></div>
+          <div><span class="f">Review</span>${writer("editor", "Review")}</div>
+        </div>
+        <div class="side">
+          <div class="card-box publish"><button name="status" value="published" id="publish">Publish review</button><button class="ghost" name="status" value="draft" id="draft">Save draft</button><p id="msg" role="status"></p></div>
+          <div class="card-box">${file("Artwork")}<label class="check"><input type="checkbox" name="is_featured"> Feature on homepage</label></div>
+          <div class="card-box">
+            ${field("Category *", `<select name="category" required>${types.map(([c]) => `<option>${c}</option>`).join("")}</select>`)}
+            <div class="picker">${field("Genre", `<input id="genre-q" autocomplete="off" placeholder="Type, then pick or add">`)}<div id="genre-list" class="suggest" hidden></div><div id="genre-chips" class="chips"></div></div>
+            <div class="pair">${field("Score (0 to 5)", `<input name="rating" type="number" min="0" max="5" step="0.01" placeholder="4.69">`)}${field("Verdict", `<select name="verdict"><option value="">Auto</option>${verdicts.map((v, i) => `<option value="${i + 1}">${v}</option>`).join("")}</select>`)}</div>
+            ${field("Spotify or YouTube link", `<input name="listening_link" type="url" placeholder="https://">`)}
+          </div>
+        </div>
+      </form></section>
+
+    <section data-panel="collections">${head("Collections", "Group reviews into Best Picks and Features.")}
+      <div class="cols"><form id="c" class="card-box"><h3 id="set-heading">New collection</h3>
+        ${field("Type", `<select name="kind"><option value="feature">Feature</option><option value="pick">Best Pick</option></select>`)}
+        ${field("Title *", `<input name="title" required maxlength="120">`)}${field("Description", `<input name="description">`)}
+        <div class="picker">${field("Reviews in this collection", `<input id="pick-q" autocomplete="off" placeholder="Search a title or artist to add">`)}<div id="pick-list" class="suggest" hidden></div><div id="pick-chips" class="chips"></div></div>
+        ${file("Artwork")}<label class="check"><input type="checkbox" name="on_home"> Show on homepage</label>
+        <div class="buttons"><button type="button" class="ghost" id="set-cancel" hidden>Cancel editing</button><button>Save collection</button></div></form>
+      <div>${sets.map((c) => `<div class="row">${picture(c.artwork_url)}<div class="info"><b>${esc(c.title)}</b><small>${c.kind === "pick" ? "Best Pick" : "Feature"} · ${c.review_ids.length} reviews${c.on_home ? " · On homepage" : ""}</small></div>${actions("data-set", c.id, "collections")}</div>`).join("") || empty("No collections yet.")}</div></div></section>
+
+    <section data-panel="artists">${head("Artists", "Every review needs an artist profile.", '<button type="button" id="add-artist">Add artist</button>')}
+      <form id="ar" class="card-box narrow-form" hidden>${field("Name *", `<input name="name" required>`)}${field("Bio", `<textarea name="bio" rows="5"></textarea>`)}${file("Photo")}<div class="buttons"><button type="button" class="ghost" id="ar-cancel">Cancel</button><button>Save artist</button></div></form>
+      <div class="bar">${search("find-artists", "Search artist")}</div>
+      <div id="artist-rows">${artists.map((a) => `<div class="row">${picture(a.image_url, "round")}<div class="info"><b>${esc(a.name)}</b><small>${reviews.filter((r) => r.artist.toLowerCase() === a.name.toLowerCase()).length} reviews</small></div>${actions("data-artist", a.id, "artists")}</div>`).join("") || empty("No artist profiles yet.")}</div></section>
+
+    <section data-panel="about">${head("About page", "The introduction readers see on your About page.")}<form id="a" class="card-box">${writer("about-editor", "About description")}<div class="buttons"><button>Publish</button></div></form></section>
+
+    <section data-panel="requests">${head("Music requests", "What readers want you to hear.")}
+      <div class="bar">${chips("requests", [["", "All", requests.length], ...statuses.map((x) => [x, x, requests.filter((m) => m.status === x).length])])}</div>
+      <div id="request-rows">${requests.map((m) => `<div class="row" data-state="${m.status}"><div class="info"><b>${esc(m.song_title)}</b><small>${esc([m.artist, m.classification, day(m.created_at)].filter(Boolean).join(" · "))}</small>${m.message ? `<p>${esc(m.message)}</p>` : ""}${m.listening_link ? `<a href="${esc(m.listening_link)}" target="_blank" rel="noopener">Listen</a>` : ""}</div><select data-status="${m.id}" aria-label="Status">${options(statuses, m.status)}</select><button type="button" class="danger" data-del="${m.id}" data-table="music_requests">Delete</button></div>`).join("") || empty("No requests yet.")}</div></section>
     </div>`;
     const $ = (id) => document.getElementById(id);
     const show = (id) => {
       tab = id;
       app.querySelectorAll("[data-panel]").forEach((p) => (p.hidden = p.dataset.panel !== id));
-      app.querySelectorAll("aside [data-tab]").forEach((b) => b.setAttribute("aria-current", b.dataset.tab === id));
+      app.querySelectorAll("aside [data-tab]").forEach((b) => {
+        const on = b.dataset.tab === id;
+        b.setAttribute("aria-current", on);
+        if (on) b.scrollIntoView({ block: "nearest", inline: "nearest" });
+      });
+      scrollTo(0, 0);
     };
-    app.querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => show(b.dataset.tab)));
+    app.querySelectorAll("[data-tab], [data-go]").forEach((b) => (b.onclick = () => show(b.dataset.tab || b.dataset.go)));
     show(tab);
     $("out").onclick = async () => { await sb.auth.signOut(); location.hash = "home"; };
-    const filter = (input, rows) => ($(input).oninput = (e) => app.querySelectorAll(rows).forEach((el) => (el.hidden = !el.textContent.toLowerCase().includes(e.target.value.toLowerCase()))));
-    filter("find-reviews", "#review-rows .row"); filter("find-artists", "#artist-rows .row");
+    // Search box and status chips work together.
+    const filter = (inputId, rows, name) => {
+      const apply = () => {
+        const text = $(inputId)?.value.toLowerCase() || "", state = app.querySelector(`[data-filter="${name}"] [aria-pressed="true"]`)?.dataset.value || "";
+        app.querySelectorAll(`${rows} .row`).forEach((el) => (el.hidden = !el.textContent.toLowerCase().includes(text) || (state && el.dataset.state !== state)));
+      };
+      if ($(inputId)) $(inputId).oninput = apply;
+      app.querySelectorAll(`[data-filter="${name}"] button`).forEach((b) => (b.onclick = () => {
+        b.parentElement.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x === b));
+        apply();
+      }));
+    };
+    filter("find-reviews", "#review-rows", "reviews"); filter("find-artists", "#artist-rows"); filter("find-requests", "#request-rows", "requests");
+    app.querySelectorAll('input[type="file"]').forEach((el) => (el.onchange = () => preview(el, el.files[0] ? URL.createObjectURL(el.files[0]) : "")));
+    unsaved = false;
+    ["f", "c", "ar", "a"].forEach((id) => $(id).addEventListener("input", () => (unsaved = true)));
     app.querySelectorAll(".find").forEach((el) => (el.onkeydown = (e) => e.key === "Enter" && e.preventDefault()));
     $("f").onkeydown = (e) => { if (e.key === "Enter" && e.target.tagName === "INPUT") e.preventDefault(); };
 
@@ -206,7 +256,7 @@ const pages = {
     };
     const save = (table, row, id) => (id ? sb.from(table).update(row).eq("id", id) : sb.from(table).insert(row));
     const form = (id, fn) => onSubmit(id, async (...args) => {
-      try { await fn(...args); } catch (e) { toast(e.message); }
+      try { await fn(...args); } catch (e) { toast(e.message, true); }
       say("");
     });
     let editing = null, editingSet = null, editingArtist = null;
@@ -217,7 +267,7 @@ const pages = {
       b.onclick = () => {
         const box = b.closest(".writer").querySelector(".editor"), sel = getSelection(), cmd = b.dataset.cmd;
         if (!sel.rangeCount || !box.contains(sel.anchorNode)) return toast("Highlight some text first");
-        if (cmd !== "createLink") return document.execCommand(cmd);
+        if (cmd !== "createLink") { unsaved = true; return document.execCommand(cmd); }
         if (sel.isCollapsed) return toast("Highlight the words to link");
         const range = sel.getRangeAt(0).cloneRange();
         let url = prompt("Paste the link", "https://")?.trim();
@@ -227,20 +277,41 @@ const pages = {
         document.execCommand("createLink", false, url);
       };
     });
+    const preview = (input, url) => { const img = input.parentElement.querySelector(".shot"); img.hidden = !url; if (url) img.src = url; };
     const fill = (el, data) => { for (const c of el.elements) if (c.name && c.type !== "file" && c.tagName !== "BUTTON" && c.name !== "review_ids") c.type === "checkbox" ? (c.checked = data[c.name]) : (c.value = data[c.name] ?? ""); };
     const on = (attr, fn) => app.querySelectorAll(`[data-${attr}]`).forEach((b) => (b.onclick = () => { fn(b.dataset[attr]); scrollTo(0, 0); }));
-    on("edit", (id) => { editing = reviews.find((r) => r.id === id); fill($("f"), editing); editor.innerHTML = rich(editing.review_content); chosen(); genres.set(splitGenres(editing.genre)); $("heading").textContent = "Edit Review"; show("editor"); });
-    on("set", (id) => { const c = sets.find((x) => x.id === id); editingSet = id; fill($("c"), c); picks.set(c.review_ids.filter((x) => reviews.some((r) => r.id === x))); });
-    on("artist", (id) => { editingArtist = artists.find((a) => a.id === id); $("ar").hidden = false; fill($("ar"), editingArtist); });
+    on("edit", (id) => {
+      editing = reviews.find((r) => r.id === id); fill($("f"), editing); editor.innerHTML = rich(editing.review_content); chosen(); genres.set(splitGenres(editing.genre));
+      preview($("f").elements.file, editing.artwork_url);
+      $("heading").textContent = "Edit review";
+      if (editing.status === "published") { $("publish").textContent = "Save changes"; $("draft").textContent = "Unpublish"; }
+      else { $("publish").textContent = "Publish review"; $("draft").textContent = "Save draft"; }
+      show("editor");
+    });
+    // "Write a review" must start blank, or saving would overwrite the review you edited before.
+    const newReview = async () => {
+      if (!editing) return show("editor");
+      if (unsaved && !confirm("Discard your unsaved changes?")) return;
+      tab = "editor"; await render();
+    };
+    app.querySelectorAll('[data-new]:not(#suggest [data-new]), aside [data-tab="editor"]').forEach((b) => (b.onclick = newReview));
+    on("set", (id) => { const c = sets.find((x) => x.id === id); editingSet = id; fill($("c"), c); picks.set(c.review_ids.filter((x) => reviews.some((r) => r.id === x))); preview($("c").elements.file, c.artwork_url); $("set-heading").textContent = "Edit collection"; $("set-cancel").hidden = false; });
+    $("set-cancel").onclick = async () => { tab = "collections"; await render(); };
+    on("artist", (id) => { editingArtist = artists.find((a) => a.id === id); $("ar").hidden = false; fill($("ar"), editingArtist); preview($("ar").elements.file, editingArtist.image_url); });
+    $("ar-cancel").onclick = () => { $("ar").hidden = true; $("ar").reset(); preview($("ar").elements.file, ""); };
     app.querySelectorAll("[data-del]").forEach((b) => (b.onclick = async () => {
-      if (b.textContent === "Delete") return (b.textContent = "Confirm delete");
+      if (b.textContent === "Delete") {
+        setTimeout(() => (b.textContent = "Delete"), 4000);
+        return (b.textContent = "Confirm delete");
+      }
       const { error } = await sb.from(b.dataset.table).delete().eq("id", b.dataset.del);
       if (error) return toast(error.message);
       await render(); toast("Deleted");
     }));
     app.querySelectorAll("[data-status]").forEach((s) => (s.onchange = async () => {
       const { error } = await sb.from("music_requests").update({ status: s.value }).eq("id", s.dataset.status);
-      toast(error ? error.message : "Status updated");
+      if (error) return toast(error.message, true);
+      tab = "requests"; await render(); toast("Status updated");
     }));
     // Search, pick several, remove with ×
     const tagger = ({ id, name, all, create, join }) => {
@@ -281,7 +352,7 @@ const pages = {
       suggest.innerHTML = hits.map((a) => `<button type="button" data-pick="${a.id}">${face(a)}</button>`).join("") + (q && !find(q) ? `<button type="button" data-new>+ Create artist profile for “${esc(q)}”</button>` : "");
       chosen();
     };
-    const openArtist = (value) => { editingArtist = null; $("ar").reset(); $("ar").elements.name.value = value; $("ar").hidden = false; show("artists"); $("ar").elements.name.focus(); };
+    const openArtist = (value) => { editingArtist = null; $("ar").reset(); preview($("ar").elements.file, ""); $("ar").elements.name.value = value; $("ar").hidden = false; show("artists"); $("ar").elements.name.focus(); };
     let backToReview = false;
     name.oninput = draw; name.onfocus = draw;
     name.parentElement.parentElement.onfocusout = (e) => { if (!e.currentTarget.contains(e.relatedTarget)) suggest.hidden = true; };
@@ -338,9 +409,9 @@ const pages = {
     });
   },
 };
-function toast(text) {
+function toast(text, bad = false) {
   const t = document.createElement("div");
-  t.className = "toast"; t.setAttribute("role", "status"); t.textContent = text;
+  t.className = bad ? "toast bad" : "toast"; t.setAttribute("role", "status"); t.textContent = text;
   document.body.append(t); setTimeout(() => t.remove(), 3000);
 }
 function auth(title, fields, label, fn, after = "") {
@@ -361,6 +432,7 @@ async function menus() {
   }
 }
 async function render() {
+  unsaved = false;
   menus().catch(() => {});
   document.activeElement?.blur();
   const [page, arg] = (location.hash.slice(1) || "home").split("/");
@@ -371,11 +443,62 @@ async function render() {
   if (["admin", "kavo-desk"].includes(page)) cache = null; // the owner may be changing reviews
   document.body.dataset.page = Object.hasOwn(pages, page) ? page : "home";
   closeMenu();
+  if (page !== "search") closeSearch();
   app.className = page === "home" ? "home" : page === "admin" ? "admin" : ["kavo-desk", "forgot", "reset"].includes(page) ? "auth" : "";
   try { await (Object.hasOwn(pages, page) ? pages[page] : pages.home)(arg); }
   catch (err) { app.innerHTML = `<div class="empty"><p>This page couldn't load: ${esc(err.message)}</p><button onclick="location.reload()">Try again</button></div>`; }
   document.body.classList.remove("loading");
 }
+// ---------- search: expands over the current page ----------
+const searcher = document.getElementById("searcher"), findForm = document.getElementById("find"), results = document.getElementById("results");
+let index = null;
+const avatar = (a) => a.image_url ? `<img src="${esc(a.image_url)}" alt="">` : `<i>${esc(a.name[0].toUpperCase())}</i>`;
+const thumb = (r) => r.artwork_url ? `<img src="${esc(r.artwork_url)}" alt="">` : `<i>K</i>`;
+function drawResults() {
+  const text = findForm.q.value.trim(), q = text.toLowerCase();
+  results.hidden = !q;
+  if (!q) return;
+  if (!index) return void (results.innerHTML = `<p class="muted">Searching…</p>`);
+  const [list, profiles] = index;
+  const count = (a) => list.filter((r) => r.artist.toLowerCase() === a.name.toLowerCase()).length;
+  const people = profiles.filter((a) => count(a) && a.name.toLowerCase().includes(q)).slice(0, 4);
+  const found = list.filter((r) => `${r.title} ${r.artist} ${r.genre}`.toLowerCase().includes(q));
+  const row = (href, image, title, sub, cls = "") => `<a href="${href}">${image.replace(/^<(img|i)/, `<$1 class="${cls}"`)}<span><b>${esc(title)}</b><small>${esc(sub)}</small></span></a>`;
+  results.innerHTML = (people.length ? `<h3>Artists</h3>${people.map((a) => row(`#artists/${encodeURIComponent(a.name)}`, avatar(a), a.name, `${count(a)} review${count(a) === 1 ? "" : "s"}`, "round")).join("")}` : "")
+    + (found.length ? `<h3>Reviews</h3>${found.slice(0, 8).map((r) => row(`#review/${esc(r.slug)}`, thumb(r), r.title, `${r.artist} · ${plural[r.category]}`)).join("")}${found.length > 8 ? `<p class="muted">Showing 8 of ${found.length}. Keep typing to narrow it down.</p>` : ""}` : "")
+    || `<p class="muted">No results for “${esc(text)}”.</p>`;
+}
+async function openSearch() {
+  if (searcher.open) return;
+  closeMenu();
+  searcher.style.setProperty("--top", `${Math.max(0, document.querySelector("header nav").getBoundingClientRect().top)}px`);
+  findForm.reset(); results.hidden = true;
+  searcher.showModal(); findForm.q.focus();
+  try { index = await Promise.all([published(), artistList()]); drawResults(); }
+  catch { results.hidden = false; results.innerHTML = `<p class="muted">Search isn't available right now. Try again.</p>`; }
+}
+function closeSearch() {
+  if (!searcher.open) return;
+  searcher.close();
+  if (location.hash === "#search") history.replaceState(null, "", "#home");
+}
+document.querySelector(".find-btn").addEventListener("click", (e) => { e.preventDefault(); openSearch(); });
+document.getElementById("find-close").onclick = closeSearch;
+findForm.q.oninput = drawResults;
+// A search input would use Escape to clear itself first; close the bar right away instead.
+findForm.q.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); closeSearch(); } });
+findForm.onsubmit = (e) => { e.preventDefault(); results.querySelector("a")?.click(); };
+searcher.addEventListener("cancel", (e) => { e.preventDefault(); closeSearch(); });
+searcher.onclick = (e) => { if (e.target === searcher || e.target.closest("a")) closeSearch(); };
+searcher.onkeydown = (e) => {
+  if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+  const links = [...results.querySelectorAll("a")];
+  if (!links.length) return;
+  e.preventDefault();
+  const at = links.indexOf(document.activeElement), next = at + (e.key === "ArrowDown" ? 1 : -1);
+  (next < 0 ? findForm.q : links[Math.min(next, links.length - 1)]).focus();
+};
+
 const menu = document.getElementById("menu");
 function closeMenu() { document.body.classList.remove("menu-open"); menu.setAttribute("aria-expanded", "false"); }
 menu.onclick = () => menu.setAttribute("aria-expanded", document.body.classList.toggle("menu-open"));
@@ -389,8 +512,7 @@ const onScroll = () => { document.body.classList.toggle("scrolled", scrollY > 90
 addEventListener("scroll", onScroll, { passive: true });
 toTop.onclick = () => scrollTo({ top: 0, behavior: "smooth" });
 addEventListener("keydown", (e) => {
-  if (e.key === "/" && !e.target.closest("input, textarea, select, [contenteditable]")) { e.preventDefault(); location.hash = "search"; }
-  if (e.key === "Escape" && location.hash === "#search") history.back();
+  if (e.key === "/" && !["admin", "kavo-desk"].includes(document.body.dataset.page) && !e.target.closest("input, textarea, select, [contenteditable]")) { e.preventDefault(); openSearch(); }
 });
 addEventListener("hashchange", () => { scrollTo(0, 0); render(); });
 render();

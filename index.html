@@ -2,11 +2,19 @@
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>KAVO Reviews</title><meta name="description" content="Music, heard and reviewed.">
-<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/style.css"><link rel="stylesheet" href="css/search.css"><link rel="stylesheet" href="css/admin.css">
 <link rel="icon" href="assets/logo.png">
 </head><body>
 <button class="skip" type="button">Skip to content</button>
 <header><a href="#home" class="word" aria-label="KAVO home">KΛVO</a><nav aria-label="Main"><button id="menu" type="button" aria-expanded="false" aria-controls="links">Menu</button><div id="links"><a href="#home" class="mini" aria-label="KAVO home">KΛVO</a><a href="#about">About</a><div class="drop"><a href="#reviews">Reviews</a><div><a href="#reviews/Album">Albums</a><a href="#reviews/Single">Singles</a><a href="#reviews/Song">Songs</a><a href="#reviews/EP">EPs</a></div></div><div class="drop"><a href="#picks">Best Picks</a><div id="m-pick"></div></div><div class="drop"><a href="#features">Features</a><div id="m-feature"></div></div><a href="#artists">Artists</a><a href="#request">Request</a></div><a href="#search" class="find-btn" aria-label="Search" title="Search (press /)"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><span>Search</span></a></nav></header>
+<dialog id="searcher" aria-label="Search">
+<form id="find" role="search">
+<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+<input name="q" type="search" placeholder="Search artist, title or genre" aria-label="Search artist, title or genre" autocomplete="off">
+<button type="button" id="find-close" aria-label="Close search">×</button>
+</form>
+<div id="results" aria-live="polite" hidden></div>
+</dialog>
 <main id="app" aria-live="polite">Loading…</main>
 <footer><a href="#home" class="foot-word" aria-label="KAVO home">KΛVO</a><p>Music, heard and reviewed.</p><nav aria-label="Footer"><a href="#about">About</a><a href="#reviews">Reviews</a><a href="#picks">Best Picks</a><a href="#features">Features</a><a href="#artists">Artists</a><a href="#request">Send a request</a></nav><small>© 2027 KAVO Reviews. An independent digital music magazine.</small></footer>
 <button id="top" type="button" aria-label="Back to top" hidden>↑</button>

@@ -1,0 +1,19 @@
+/* Search bar that expands over the page while the page fades behind it */
+#searcher{position:fixed;inset:var(--top,0) 0 auto;margin:0 auto;padding:.5rem 1rem 1rem;border:0;background:transparent;width:min(44rem,100%);max-width:100%;max-height:calc(100dvh - var(--top,0px));overflow:auto;color:inherit}
+#searcher::backdrop{background:rgba(255,255,255,.82);backdrop-filter:blur(6px);animation:fade .3s}
+#find{display:flex;align-items:center;gap:.6rem;background:#fff;border:2px solid var(--navy);border-radius:2rem;padding:.2rem .5rem .2rem 1.1rem;margin-left:auto;color:var(--navy);box-shadow:0 10px 30px #1f2f5d26;animation:grow .4s cubic-bezier(.2,.8,.2,1);overflow:hidden}
+@keyframes grow{from{width:7rem}to{width:100%}}
+#find svg{flex:none}
+#find input,#find input:focus{border:0;outline:0;min-width:0;flex:1;padding:.7rem 0;font-size:1.1rem;background:transparent}
+#find input::-webkit-search-cancel-button{display:none}
+#find button{flex:none;width:2.4rem;height:2.4rem;padding:0;border:0;border-radius:50%;background:var(--soft);color:var(--navy);font-size:1.4rem;line-height:1}
+#results{margin-top:.6rem;background:#fff;border:1px solid var(--line);border-radius:1rem;box-shadow:0 18px 40px #1f2f5d26;padding:.5rem;animation:fade .2s}
+#results h3{font-size:.85rem;color:var(--muted);margin:.5rem .6rem .25rem}
+#results a{display:flex;align-items:center;gap:.8rem;padding:.5rem .6rem;border-radius:.6rem;text-decoration:none}
+#results a:hover,#results a:focus-visible{background:var(--soft)}
+#results img,#results i{width:2.75rem;height:2.75rem;flex:none;border-radius:.35rem;object-fit:cover;display:grid;place-items:center;background:var(--navy);color:#fff;font-style:normal;font-weight:700}
+#results .round{border-radius:50%}
+#results span{display:grid;min-width:0}
+#results small{color:var(--muted)}
+#results p{margin:0;padding:.6rem}
+body:has(#searcher[open]){overflow:hidden}
