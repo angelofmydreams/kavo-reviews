@@ -4,13 +4,16 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(
 const base = location.origin + location.pathname;
 const plural = { Album: "Albums", EP: "EPs", Single: "Singles", Song: "Songs", Feature: "Features" };
 
+let cache = null;
 async function published() {
   if (!sb) return [];
+  if (cache && Date.now() - cache.at < 60000) return cache.data;
   const { data, error } = await sb.from("reviews").select("*").eq("status", "published").order("published_at", { ascending: false });
   if (error) throw error;
+  cache = { at: Date.now(), data };
   return data;
 }
-const art = (r) => r.artwork_url ? `<img class="art" src="${esc(r.artwork_url)}" alt="Artwork for ${esc(r.title)} by ${esc(r.artist)}">` : `<div class="art">KAVO</div>`;
+const art = (r) => r.artwork_url ? `<img class="art" loading="lazy" decoding="async" src="${esc(r.artwork_url)}" alt="Artwork for ${esc(r.title)} by ${esc(r.artist)}">` : `<div class="art">KAVO</div>`;
 const meta = (r) => `<small class="meta"><b>${plural[r.category]}</b><span>${esc(r.genre)}</span><span>${new Date(r.published_at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}</span></small>`;
 const icon = (d) => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">${d}</svg>`;
 const verdicts = ["Flop", "Patchy", "Solid", "Stellar", "Flawless"];
@@ -361,10 +364,33 @@ async function render() {
   menus().catch(() => {});
   document.activeElement?.blur();
   const [page, arg] = (location.hash.slice(1) || "home").split("/");
+  const tabName = { review: "reviews", picks: "picks", features: "features" }[page] || page;
+  document.querySelectorAll("header nav a").forEach((a) => a.toggleAttribute("data-on", a.getAttribute("href") === "#" + tabName));
+  document.body.classList.add("loading");
   document.title = "KAVO Reviews";
+  if (["admin", "kavo-desk"].includes(page)) cache = null; // the owner may be changing reviews
+  document.body.dataset.page = Object.hasOwn(pages, page) ? page : "home";
+  closeMenu();
   app.className = page === "home" ? "home" : page === "admin" ? "admin" : ["kavo-desk", "forgot", "reset"].includes(page) ? "auth" : "";
   try { await (Object.hasOwn(pages, page) ? pages[page] : pages.home)(arg); }
-  catch (err) { app.textContent = "This page couldn't load: " + err.message; }
+  catch (err) { app.innerHTML = `<div class="empty"><p>This page couldn't load: ${esc(err.message)}</p><button onclick="location.reload()">Try again</button></div>`; }
+  document.body.classList.remove("loading");
 }
+const menu = document.getElementById("menu");
+function closeMenu() { document.body.classList.remove("menu-open"); menu.setAttribute("aria-expanded", "false"); }
+menu.onclick = () => menu.setAttribute("aria-expanded", document.body.classList.toggle("menu-open"));
+// Tapping the link of the page you're already on should still close the menu.
+document.getElementById("links").addEventListener("click", (e) => { if (e.target.closest("a")) closeMenu(); });
+addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
+// A button, not a #link, because the address after # is used for page navigation.
+document.querySelector(".skip").onclick = () => { app.tabIndex = -1; app.focus(); };
+const toTop = document.getElementById("top");
+const onScroll = () => { document.body.classList.toggle("scrolled", scrollY > 90); toTop.hidden = scrollY < 500; };
+addEventListener("scroll", onScroll, { passive: true });
+toTop.onclick = () => scrollTo({ top: 0, behavior: "smooth" });
+addEventListener("keydown", (e) => {
+  if (e.key === "/" && !e.target.closest("input, textarea, select, [contenteditable]")) { e.preventDefault(); location.hash = "search"; }
+  if (e.key === "Escape" && location.hash === "#search") history.back();
+});
 addEventListener("hashchange", () => { scrollTo(0, 0); render(); });
 render();
